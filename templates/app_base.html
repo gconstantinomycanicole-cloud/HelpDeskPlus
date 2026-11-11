@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="{{ url_for('dashboard') }}">
+            <img src="{{ url_for('static', filename='img/mpc-logo.png') }}" alt="Marikina Polytechnic College seal">
+            <div>
+                <span class="brand-name">HelpDesk+</span>
+                <span class="brand-sub">IT Support</span>
+            </div>
+        </a>
+
+        <nav class="side-nav" aria-label="Main">
+            <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' }}">Dashboard</a>
+            {% if nav_user.role == 'ADMIN' %}
+                <a href="{{ url_for('admin_users') }}" class="{{ 'active' if request.endpoint == 'admin_users' }}">Manage Users</a>
+                <a href="{{ url_for('admin_staff_new') }}" class="{{ 'active' if request.endpoint == 'admin_staff_new' }}">Create IT Staff</a>
+                <span>All Tickets <small>Soon</small></span>
+                <span>Reports <small>Soon</small></span>
+            {% elif nav_user.role == 'STAFF' %}
+                <span>Ticket Queue <small>Soon</small></span>
+                <span>My Assignments <small>Soon</small></span>
+            {% else %}
+                <span>Submit a Ticket <small>Soon</small></span>
+                <span>My Tickets <small>Soon</small></span>
+            {% endif %}
+        </nav>
+
+        <p class="side-foot">&copy; {{ current_year }} Marikina Polytechnic College</p>
+    </aside>
+
+    <div class="content">
+        <header class="topbar">
+            <h1>{% block page_title %}{% endblock %}</h1>
+            <div class="user-chip">
+                {% include "_theme_toggle.html" %}
+                <div class="user-meta">
+                    <strong>{{ nav_user.name }}</strong>
+                    <span class="badge">{{ nav_user.role_label }}</span>
+                </div>
+                <div class="avatar" aria-hidden="true">{{ nav_user.initials }}</div>
+                <form method="POST" action="{{ url_for('logout') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-danger">Log Out</button>
+                </form>
+            </div>
+        </header>
+
+        <main class="page">
+            {% include "_flash.html" %}
+            {% block page %}{% endblock %}
+        </main>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}IT Support{% endblock %}
+{% block body %}
+<nav class="site-nav">
+    <a class="brand" href="{{ url_for('home') }}">
+        <img src="{{ url_for('static', filename='img/mpc-logo.png') }}" alt="Marikina Polytechnic College seal">
+        <div>
+            <span class="brand-name">HelpDesk+</span>
+            <span class="brand-sub">IT Support Management System</span>
+        </div>
+    </a>
+    <div class="nav-actions">
+        {% include "_theme_toggle.html" %}
+        <a class="btn btn-ghost" href="{{ url_for('login') }}">Log In</a>
+        <a class="btn btn-primary" href="{{ url_for('register') }}">Create an Account</a>
+    </div>
+</nav>
+
+<header class="hero">
+    <div class="hero-inner">
+        <h1>Report it. Track it. Get it fixed.</h1>
+        <p>HelpDesk+ is the IT help desk of Marikina Polytechnic College. Send your IT concerns, monitor each ticket, and stay updated on your support requests.</p>
+        <div class="nav-actions">
+            <a class="btn btn-gold" href="{{ url_for('register') }}">Create an Account</a>
+            <a class="btn btn-ghost" href="{{ url_for('login') }}">Log In</a>
+        </div>
+    </div>
+</header>
+
+<div class="flash-wrap">{% include "_flash.html" %}</div>
+
+<section class="features">
+    <article class="feature">
+        <h3>Submit concerns</h3>
+        <p>Describe the problem once and send it straight to the IT team.</p>
+    </article>
+    <article class="feature">
+        <h3>Follow progress</h3>
+        <p>See whether your ticket is open, assigned, or resolved.</p>
+    </article>
+    <article class="feature">
+        <h3>Stay informed</h3>
+        <p>Know who is handling your request and what happens next.</p>
+    </article>
+</section>
+
+<section class="steps">
+    <h2>Getting started</h2>
+    <ol>
+        <li><strong>Register</strong><span>Create an account as a student, faculty member or staff.</span></li>
+        <li><strong>Verify your email</strong><span>Open the confirmation link we send you.</span></li>
+        <li><strong>Wait for approval</strong><span>An admin reviews and approves your account.</span></li>
+        <li><strong>Log in</strong><span>Submit IT tickets and follow their progress.</span></li>
+    </ol>
+</section>
+
+<footer class="site-foot">&copy; {{ current_year }} Marikina Polytechnic College</footer>
+{% endblock %}

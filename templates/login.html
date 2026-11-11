@@ -1,0 +1,30 @@
+{% extends "base_auth.html" %}
+{% from "_macros.html" import field %}
+{% block title %}Log In{% endblock %}
+{% block auth_content %}
+<h1>Welcome back</h1>
+<p class="lead">Log in to your HelpDesk+ account.</p>
+
+{% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+
+<form method="POST" novalidate data-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    {{ field('identifier', 'Username or Email', value=values.identifier, error=errors.identifier,
+             placeholder='Enter your username or email', autocomplete='username', validate='identifier') }}
+
+    {{ field('password', 'Password', type='password', error=errors.password,
+             placeholder='Enter your password', autocomplete='current-password',
+             validate='required', password=true) }}
+
+    <p class="row-end"><a href="{{ url_for('forgot_password') }}">Forgot password?</a></p>
+
+    <div class="btn-row">
+        <button type="submit" class="btn btn-primary">Log In</button>
+        <button type="button" class="btn btn-ghost" data-clear>Clear</button>
+    </div>
+</form>
+
+<p class="switch">New here? <a href="{{ url_for('register') }}">Create an account</a></p>
+<a class="back-link" href="{{ url_for('home') }}">Back to home</a>
+{% endblock %}

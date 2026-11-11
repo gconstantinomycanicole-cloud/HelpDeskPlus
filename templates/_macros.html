@@ -1,0 +1,80 @@
+{% macro field(id, label, type='text', value='', error='', placeholder='',
+               autocomplete='off', validate='required', password=false,
+               match='', hint='', name='', fmt='', maxlength='', disabled=false) %}
+<div class="field {{ 'has-error' if error }} {{ 'has-pw' if password }}">
+    <label for="{{ id }}">{{ label }}</label>
+    <div class="input-wrap">
+        <input id="{{ id }}" name="{{ name or id }}" type="{{ type }}"
+               value="{{ value|default('', true) }}"
+               placeholder="{{ placeholder }}" autocomplete="{{ autocomplete }}"
+               data-validate="{{ validate }}"
+               {% if fmt %}data-format="{{ fmt }}"{% endif %}
+               {% if maxlength %}maxlength="{{ maxlength }}"{% endif %}
+               {% if match %}data-match="{{ match }}"{% endif %}
+               {% if disabled %}disabled{% endif %}
+               aria-describedby="{{ id }}-error"
+               aria-invalid="{{ 'true' if error else 'false' }}">
+        {% if password %}
+        <button type="button" class="toggle-pw" data-target="{{ id }}"
+                aria-label="Show password">Show</button>
+        {% endif %}
+    </div>
+    {% if hint %}<small class="hint">{{ hint }}</small>{% endif %}
+    <p class="error-text" id="{{ id }}-error" role="alert">{{ error }}</p>
+</div>
+{% endmacro %}
+
+{% macro select_field(id, label, options, selected='', error='', rule='select',
+                      sq=false, placeholder='Select a question', hint='', disabled=false) %}
+<div class="field {{ 'has-error' if error }}">
+    <label for="{{ id }}">{{ label }}</label>
+    <select id="{{ id }}" name="{{ id }}" data-validate="{{ rule }}"
+            {% if sq %}data-sq{% endif %} {% if disabled %}disabled{% endif %}
+            aria-describedby="{{ id }}-error">
+        <option value="">{{ placeholder }}</option>
+        {% for key, text in options.items() %}
+        <option value="{{ key }}" {{ 'selected' if key == selected }}>{{ text }}</option>
+        {% endfor %}
+    </select>
+    {% if hint %}<small class="hint">{{ hint }}</small>{% endif %}
+    <p class="error-text" id="{{ id }}-error" role="alert">{{ error }}</p>
+</div>
+{% endmacro %}
+
+{% macro name_fields(values, errors) %}
+<div class="name-grid">
+    {{ field('first_name', 'First Name', value=values.first_name, error=errors.first_name,
+             placeholder='e.g. Juan', autocomplete='given-name', validate='firstname',
+             fmt='name', maxlength=40) }}
+    {{ field('middle_initial', 'M.I.', value=values.middle_initial, error=errors.middle_initial,
+             placeholder='D', autocomplete='off', validate='mi', fmt='initial',
+             maxlength=1, disabled=values.no_middle) }}
+    {{ field('surname', 'Surname', value=values.surname, error=errors.surname,
+             placeholder='e.g. Dela Cruz', autocomplete='family-name', validate='surname',
+             fmt='name', maxlength=40) }}
+</div>
+<label class="check">
+    <input type="checkbox" id="no_middle" name="no_middle"
+           data-no-middle="middle_initial" {{ 'checked' if values.no_middle }}>
+    I don't have a middle name
+</label>
+{% endmacro %}
+
+{% macro password_rules(for_id) %}
+<ul class="pw-rules" data-rules-for="{{ for_id }}" aria-label="Password requirements">
+    <li class="pw-title">Your password must have:</li>
+    <li data-rule="length">8 to 64 characters</li>
+    <li data-rule="upper">One uppercase letter (A-Z)</li>
+    <li data-rule="lower">One lowercase letter (a-z)</li>
+    <li data-rule="number">One number (0-9)</li>
+    <li data-rule="special">One special character (! @ # $ % . ...)</li>
+</ul>
+{% endmacro %}
+
+{% macro stepper(current) %}
+<ol class="stepper" aria-label="Recovery progress">
+    {% for n, label in [(1, 'Find account'), (2, 'Verify'), (3, 'New password')] %}
+    <li class="{{ 'done' if n < current else ('current' if n == current else '') }}">{{ label }}</li>
+    {% endfor %}
+</ol>
+{% endmacro %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block body_class %}auth-body{% endblock %}
+{% block body %}
+{% include "_theme_toggle.html" %}
+<div class="auth-shell">
+    <aside class="brand-panel">
+        <a class="brand" href="{{ url_for('home') }}">
+            <img src="{{ url_for('static', filename='img/mpc-logo.png') }}"
+                 alt="Marikina Polytechnic College seal">
+            <div>
+                <span class="brand-name">HelpDesk+</span>
+                <span class="brand-sub">Marikina Polytechnic College</span>
+            </div>
+        </a>
+
+        <div class="brand-copy">
+            <h2>IT support that keeps your work moving.</h2>
+            <p>One place to report problems, follow their progress, and hear back from the IT team.</p>
+
+            <div class="glass">
+                <h3>How your account works</h3>
+                <ol class="flow">
+                    <li><strong>Register</strong><span>As a student, faculty member or staff</span></li>
+                    <li><strong>Verify your email</strong><span>Open the confirmation link we send</span></li>
+                    <li><strong>Wait for approval</strong><span>The admin reviews your account</span></li>
+                    <li><strong>Log in</strong><span>Submit IT tickets and track their progress</span></li>
+                </ol>
+            </div>
+            <p class="brand-note">IT Staff accounts are created by the administrator.</p>
+        </div>
+
+        <p class="brand-foot">&copy; {{ current_year }} Marikina Polytechnic College</p>
+    </aside>
+
+    <section class="form-panel">
+        <div class="auth-card {% block card_class %}{% endblock %}">
+            {% include "_flash.html" %}
+            {% block auth_content %}{% endblock %}
+        </div>
+    </section>
+</div>
+{% endblock %}

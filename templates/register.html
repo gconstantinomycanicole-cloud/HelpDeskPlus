@@ -1,0 +1,83 @@
+{% extends "base_auth.html" %}
+{% from "_macros.html" import field, select_field, name_fields, password_rules %}
+{% block title %}Create Account{% endblock %}
+{% block card_class %}wide{% endblock %}
+{% block auth_content %}
+<h1>Create your account</h1>
+<p class="lead">Register to submit IT concerns. An admin will approve your account after you verify your email.</p>
+
+{% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+
+<form method="POST" novalidate data-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    {{ name_fields(values, errors) }}
+
+    {{ select_field('user_type', 'I am a', user_types, selected=values.user_type,
+                    error=errors.user_type, rule='usertype', placeholder='Select user type',
+                    hint='Staff means school employees. IT Staff accounts are created by the admin.') }}
+
+    {# Details that depend on the user type (shown/hidden by JavaScript) #}
+    <div data-type-section="STUDENT" {% if values.user_type != 'STUDENT' %}hidden{% endif %}>
+        <div class="form-grid">
+            {{ field('student_number', 'Student Number', value=values.student_number,
+                     error=errors.student_number, placeholder='e.g. 2024-00123', validate='idnumber',
+                     fmt='id', maxlength=20, disabled=(values.user_type != 'STUDENT')) }}
+            {{ select_field('year_level', 'Year Level', year_levels, selected=values.year_level,
+                            error=errors.year_level, rule='yearlevel', placeholder='Select year level',
+                            disabled=(values.user_type != 'STUDENT')) }}
+        </div>
+        {{ field('program', 'Program / Course', value=values.program, error=errors.program,
+                 placeholder='e.g. BS Information Technology', validate='dept', fmt='phrase', maxlength=80,
+                 disabled=(values.user_type != 'STUDENT')) }}
+    </div>
+
+    <div data-type-section="FACULTY STAFF" {% if values.user_type not in ('FACULTY', 'STAFF') %}hidden{% endif %}>
+        <div class="form-grid">
+            {{ field('employee_id', 'Employee ID', value=values.employee_id, error=errors.employee_id,
+                     placeholder='e.g. EMP-0123', validate='idnumber', fmt='id', maxlength=20,
+                     disabled=(values.user_type not in ('FACULTY', 'STAFF'))) }}
+            {{ field('department', 'College / Department', value=values.department, error=errors.department,
+                     placeholder='e.g. College of Education', validate='dept', fmt='phrase', maxlength=80,
+                     disabled=(values.user_type not in ('FACULTY', 'STAFF'))) }}
+        </div>
+    </div>
+
+    <div class="form-grid">
+        {{ field('username', 'Username', value=values.username, error=errors.username,
+                 placeholder='e.g. Juan.DelaCruz', autocomplete='username',
+                 validate='username', fmt='username', maxlength=30) }}
+        {{ field('email', 'Email Address', type='email', value=values.email, error=errors.email,
+                 placeholder='name@example.com', autocomplete='email', validate='email') }}
+    </div>
+
+    {{ field('password', 'Password', type='password', error=errors.password,
+             placeholder='Create a password', autocomplete='new-password',
+             validate='newpassword', password=true, maxlength=64) }}
+    {{ password_rules('password') }}
+
+    {{ field('confirm_password', 'Confirm Password', type='password', error=errors.confirm_password,
+             placeholder='Re-enter your password', autocomplete='new-password',
+             validate='confirm', match='password', password=true, maxlength=64) }}
+
+    <div class="form-section">
+        <h3>Security questions</h3>
+        <p>You will answer these if you ever need to reset your password. Answers are not case sensitive.</p>
+    </div>
+
+    {% for i in (1, 2, 3) %}
+        {{ select_field('question_' ~ i, 'Question ' ~ i, questions, sq=true,
+                        selected=values['question_' ~ i], error=errors['question_' ~ i]) }}
+        {{ field('answer_' ~ i, 'Answer ' ~ i, error=errors['answer_' ~ i],
+                 placeholder='Your answer', validate='answer', fmt='answer', maxlength=60) }}
+    {% endfor %}
+
+    <div class="btn-row">
+        <button type="submit" class="btn btn-primary">Create Account</button>
+        <button type="button" class="btn btn-ghost" data-clear>Clear</button>
+    </div>
+</form>
+
+<p class="switch">Already registered? <a href="{{ url_for('login') }}">Log in</a></p>
+<a class="back-link" href="{{ url_for('home') }}">Back to home</a>
+{% endblock %}

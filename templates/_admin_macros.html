@@ -1,0 +1,25 @@
+{% macro status_form(user, status, label, style, next_url, confirm='') %}
+<form method="POST" action="{{ url_for('admin_set_status', user_id=user.user_id) }}"
+      class="inline-form" {% if confirm %}onsubmit="return confirm('{{ confirm }}');"{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="status" value="{{ status }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <button type="submit" class="btn btn-sm {{ style }}">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% macro row_actions(user, next_url, me) %}
+{% set s = status_of(user) %}
+{% if user.user_id == me %}
+    <small>This is you</small>
+{% elif s == 'PENDING' %}
+    {{ status_form(user, 'ACTIVE', 'Approve', 'btn-ok', next_url) }}
+    {{ status_form(user, 'REJECTED', 'Reject', 'btn-line-danger', next_url, 'Reject this registration?') }}
+{% elif s == 'ACTIVE' %}
+    {{ status_form(user, 'DISABLED', 'Disable', 'btn-line-danger', next_url, 'Disable this account? The user will be logged out.') }}
+{% elif s == 'REJECTED' %}
+    {{ status_form(user, 'ACTIVE', 'Approve', 'btn-ok', next_url) }}
+{% else %}
+    {{ status_form(user, 'ACTIVE', 'Enable', 'btn-ok', next_url) }}
+{% endif %}
+{% endmacro %}

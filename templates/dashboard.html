@@ -1,0 +1,91 @@
+{% extends "app_base.html" %}
+{% from "_admin_macros.html" import row_actions %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page %}
+<div class="greeting">
+    <h2>Welcome, {{ first_name }}</h2>
+    {% if nav_user.role == 'ADMIN' %}
+        <p>You are managing HelpDesk+ as an administrator.</p>
+    {% elif nav_user.role == 'STAFF' %}
+        <p>You are signed in as IT Staff.</p>
+    {% else %}
+        <p>Your account is approved and connected to HelpDesk+.</p>
+    {% endif %}
+</div>
+
+{% if nav_user.role == 'ADMIN' %}
+    <section class="stats" aria-label="System summary">
+        <div class="stat {{ 'attention' if stats.pending }}">
+            <a href="{{ url_for('admin_users', status='PENDING') }}">
+                <div class="num">{{ stats.pending }}</div><div class="lbl">Pending approvals</div>
+            </a>
+        </div>
+        <div class="stat"><a href="{{ url_for('admin_users', status='ACTIVE') }}"><div class="num">{{ stats.active }}</div><div class="lbl">Active accounts</div></a></div>
+        <div class="stat"><div class="num">{{ stats.staff }}</div><div class="lbl">IT Staff</div></div>
+        <div class="stat"><a href="{{ url_for('admin_users') }}"><div class="num">{{ stats.total }}</div><div class="lbl">Total accounts</div></a></div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-head">
+            <h3>Waiting for approval</h3>
+            <a class="btn btn-sm btn-ghost" href="{{ url_for('admin_users', status='PENDING') }}">View all</a>
+        </div>
+        {% if pending %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Name</th><th>Type</th><th>Department</th><th>Email</th><th>Actions</th></tr></thead>
+                <tbody>
+                {% for u in pending %}
+                    <tr>
+                        <td><strong>{{ u.full_name }}</strong><small>@{{ u.username }}</small></td>
+                        <td>{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
+                        <td>{{ u.department or '-' }}<small>{{ u.year_level or '' }}</small></td>
+                        <td>{{ u.email }}</td>
+                        <td class="actions">{{ row_actions(u, url_for('dashboard'), session.user_id) }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <p class="empty">No accounts are waiting for approval.</p>
+        {% endif %}
+    </section>
+
+{% else %}
+    <div class="panels">
+        <section class="panel">
+            <h3>Your account</h3>
+            <dl>
+                <dt>Full name</dt><dd>{{ profile.full_name or '-' }}</dd>
+                <dt>Username</dt><dd>{{ profile.username }}</dd>
+                <dt>Email</dt><dd>{{ profile.email }}</dd>
+                <dt>Account type</dt><dd><span class="badge">{{ nav_user.role_label }}</span></dd>
+                {% if profile.id_number %}
+                <dt>{{ 'Student number' if profile.year_level else 'Employee ID' }}</dt><dd>{{ profile.id_number }}</dd>
+                {% endif %}
+                {% if profile.department %}
+                <dt>{{ 'Program' if profile.year_level else 'Department' }}</dt><dd>{{ profile.department }}</dd>
+                {% endif %}
+                {% if profile.year_level %}<dt>Year level</dt><dd>{{ profile.year_level }}</dd>{% endif %}
+                <dt>Status</dt><dd><span class="badge badge-active">Active</span></dd>
+            </dl>
+        </section>
+
+        <section class="panel">
+            <h3>What's coming next</h3>
+            <ul class="roadmap">
+                <li><span class="dot on"></span><div>Account, approval and login<small>Available now</small></div></li>
+                {% if nav_user.role == 'STAFF' %}
+                <li><span class="dot"></span><div>Ticket queue<small>See and pick up new tickets</small></div></li>
+                <li><span class="dot"></span><div>Assignments and status updates<small>Work tickets through to resolution</small></div></li>
+                {% else %}
+                <li><span class="dot"></span><div>Ticket submission<small>Report an IT concern</small></div></li>
+                <li><span class="dot"></span><div>Ticket tracking<small>Follow each request to resolution</small></div></li>
+                {% endif %}
+            </ul>
+        </section>
+    </div>
+{% endif %}
+{% endblock %}
