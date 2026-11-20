@@ -1,6 +1,6 @@
 {% macro field(id, label, type='text', value='', error='', placeholder='',
                autocomplete='off', validate='required', password=false,
-               match='', hint='', name='', fmt='', maxlength='', disabled=false) %}
+               match='', hint='', name='', fmt='', maxlength='', disabled=false, minlen='') %}
 <div class="field {{ 'has-error' if error }} {{ 'has-pw' if password }}">
     <label for="{{ id }}">{{ label }}</label>
     <div class="input-wrap">
@@ -9,7 +9,8 @@
                placeholder="{{ placeholder }}" autocomplete="{{ autocomplete }}"
                data-validate="{{ validate }}"
                {% if fmt %}data-format="{{ fmt }}"{% endif %}
-               {% if maxlength %}maxlength="{{ maxlength }}"{% endif %}
+               {% if maxlength %}maxlength="{{ maxlength }}" data-max="{{ maxlength }}"{% endif %}
+               {% if minlen %}data-min="{{ minlen }}"{% endif %}
                {% if match %}data-match="{{ match }}"{% endif %}
                {% if disabled %}disabled{% endif %}
                aria-describedby="{{ id }}-error"
@@ -77,4 +78,18 @@
     <li class="{{ 'done' if n < current else ('current' if n == current else '') }}">{{ label }}</li>
     {% endfor %}
 </ol>
+{% endmacro %}
+
+{% macro textarea_field(id, label, value='', error='', placeholder='', validate='text',
+                        minlen=1, maxlen=2000, rows=5, hint='', fmt='') %}
+<div class="field {{ 'has-error' if error }}">
+    <label for="{{ id }}">{{ label }}</label>
+    <textarea id="{{ id }}" name="{{ id }}" rows="{{ rows }}" placeholder="{{ placeholder }}"
+              maxlength="{{ maxlen }}" data-min="{{ minlen }}" data-max="{{ maxlen }}"
+              {% if validate %}data-validate="{{ validate }}"{% endif %}
+              {% if fmt %}data-format="{{ fmt }}"{% endif %}
+              aria-describedby="{{ id }}-error">{{ value|default('', true) }}</textarea>
+    {% if hint %}<small class="hint">{{ hint }}</small>{% endif %}
+    <p class="error-text" id="{{ id }}-error" role="alert">{{ error }}</p>
+</div>
 {% endmacro %}

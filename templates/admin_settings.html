@@ -1,0 +1,36 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import field %}
+{% block title %}System Settings{% endblock %}
+{% block page_title %}System Settings{% endblock %}
+{% block page %}
+<section class="panel form-panel-wide">
+    <h3>System settings</h3>
+    <p class="lead">These apply to the whole system.</p>
+    {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+    <form method="POST" novalidate data-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="form-section" style="margin-top:0;border-top:0;padding-top:0"><h3>Accounts and email</h3></div>
+        <label class="check big"><input type="checkbox" name="registration_open" {{ 'checked' if values.registration_open == 'true' }}>
+            <span><strong>Registration is open</strong><small>Turn off to stop new people from registering.</small></span></label>
+        <label class="check big"><input type="checkbox" name="email_notifications" {{ 'checked' if values.email_notifications == 'true' }}>
+            <span><strong>Send ticket and account emails</strong><small>Password emails are always sent, whatever this says.</small></span></label>
+
+        <div class="form-section"><h3>Target time to resolve a ticket (SLA)</h3>
+            <p>How many hours the IT team has for each priority. Tickets still unresolved after that are marked overdue.</p></div>
+        <div class="form-grid">
+            {{ field('sla_hours_urgent', 'Urgent (hours)', type='number', value=values.sla_hours_urgent, error=errors.sla_hours_urgent, validate='hours') }}
+            {{ field('sla_hours_high', 'High (hours)', type='number', value=values.sla_hours_high, error=errors.sla_hours_high, validate='hours') }}
+            {{ field('sla_hours_normal', 'Normal (hours)', type='number', value=values.sla_hours_normal, error=errors.sla_hours_normal, validate='hours') }}
+            {{ field('sla_hours_low', 'Low (hours)', type='number', value=values.sla_hours_low, error=errors.sla_hours_low, validate='hours') }}
+        </div>
+
+        <div class="form-section"><h3>Help</h3></div>
+        {{ field('support_contact', 'Where can users get help?', value=values.support_contact, error=errors.support_contact,
+                 placeholder='e.g. IT Support Office, 2nd floor', validate='', maxlength=120, fmt='sentence',
+                 hint='Shown on the requester dashboard.') }}
+
+        <div class="btn-row"><button type="submit" class="btn btn-primary">Save Settings</button></div>
+    </form>
+</section>
+{% endblock %}

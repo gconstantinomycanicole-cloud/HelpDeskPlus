@@ -1,0 +1,186 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import textarea_field %}
+{% from "_ticket_macros.html" import status_badge, priority_badge %}
+{% block title %}{{ t.ticket_number }}{% endblock %}
+{% block page_title %}Ticket {{ t.ticket_number }}{% endblock %}
+{% block page %}
+<div class="page-head">
+    <div class="greeting" style="margin:0">
+        <h2>{{ t.title }}</h2>
+        <p>{{ t.ticket_number }} &middot; {{ t.category_name }}</p>
+    </div>
+    <div class="actions">{{ status_badge(t.status) }} {{ priority_badge(t.priority) }}
+        {% if t.is_overdue %}<span class="pill pr-urgent">Overdue</span>{% endif %}</div>
+</div>
+
+{% if can_confirm %}
+<div class="alert alert-info" role="status">The technician marked this ticket as resolved. Please confirm that it is solved, or re-open it if the problem continues.</div>
+{% endif %}
+
+<div class="detail-grid">
+    <div class="detail-main">
+        <section class="panel">
+            <h3>Description</h3>
+            <p class="prewrap">{{ t.description }}</p>
+        </section>
+
+        {% if t.resolution_notes %}
+        <section class="panel">
+            <h3>How it was resolved</h3>
+            <p class="prewrap">{{ t.resolution_notes }}</p>
+            {% if t.rating %}<p class="rating-line">Rated {{ t.rating }} / 5{% if t.feedback %}: &ldquo;{{ t.feedback }}&rdquo;{% endif %}</p>{% endif %}
+        </section>
+        {% endif %}
+
+        <section class="panel" id="messages">
+            <h3>Conversation</h3>
+            {% if comments %}
+            <ul class="thread">
+                {% for c in comments %}
+                {% set who = people.get(c.author_id) %}
+                <li class="msg {{ 'internal' if c.is_internal }}">
+                    <div class="msg-head">
+                        <strong>{{ who.full_name if who else 'Unknown' }}</strong>
+                        {% if who %}<span class="badge">{{ role_label(who) }}</span>{% endif %}
+                        {% if c.is_internal %}<span class="pill st-assigned">Internal note</span>{% endif %}
+                        <time>{{ c.created_at|dt }}</time>
+                    </div>
+                    <p class="prewrap">{{ c.body }}</p>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}<p class="empty small">No messages yet.</p>{% endif %}
+
+            {% if can_comment %}
+            <form method="POST" action="{{ url_for('tickets.add_comment', ticket_id=t.ticket_id) }}" novalidate data-form data-no-autofocus>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {{ textarea_field('body', 'Add a message', placeholder='Write a message...', rows=3, minlen=1, maxlen=2000, fmt='sentenceml') }}
+                {% if is_team %}<label class="check"><input type="checkbox" name="internal"> Internal note (the requester will not see it)</label>{% endif %}
+                <button type="submit" class="btn btn-primary btn-sm">Send message</button>
+            </form>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+            <h3>History</h3>
+            <ol class="timeline">
+                {% for h in history %}
+                {% set who = people.get(h.updated_by) %}
+                <li>
+                    <div class="tl-title">{{ action_labels.get(h.action, h.action|title) }}
+                        {% if h.previous_status and h.new_status and h.previous_status != h.new_status %}
+                            <span class="tl-flow">{{ status_badge(h.previous_status) }} &rarr; {{ status_badge(h.new_status) }}</span>
+                        {% endif %}
+                    </div>
+                    {% if h.notes %}<p class="prewrap">{{ h.notes }}</p>{% endif %}
+                    <small>{{ who.full_name if who else 'Unknown' }} &middot; {{ h.updated_at|dt }}</small>
+                </li>
+                {% endfor %}
+            </ol>
+        </section>
+    </div>
+
+    <aside class="detail-side">
+        <section class="panel">
+            <h3>Details</h3>
+            <dl>
+                <dt>Requester</dt><dd>{{ t.requester_name }}{% if is_team %}<small>{{ t.requester_email }}</small>{% endif %}</dd>
+                <dt>Location</dt><dd>{{ t.location or '-' }}</dd>
+                <dt>Assigned to</dt><dd>{{ t.staff_name or 'Not assigned yet' }}</dd>
+                <dt>Submitted</dt><dd>{{ t.created_at|dt }}</dd>
+                <dt>Target date</dt><dd>{{ t.due_at|dt }}</dd>
+                {% if t.first_response_at %}<dt>First response</dt><dd>{{ t.first_response_at|dt }}</dd>{% endif %}
+                {% if t.resolved_at %}<dt>Resolved</dt><dd>{{ t.resolved_at|dt }}</dd>{% endif %}
+                {% if t.closed_at %}<dt>Closed</dt><dd>{{ t.closed_at|dt }}</dd>{% endif %}
+            </dl>
+        </section>
+
+        {% if can_accept %}
+        <section class="panel">
+            <h3>Take this ticket</h3>
+            <form method="POST" action="{{ url_for('tickets.accept', ticket_id=t.ticket_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-ok" style="width:100%">Accept ticket</button>
+            </form>
+        </section>
+        {% endif %}
+
+        {% if role == 'ADMIN' and staff %}
+        <section class="panel">
+            <h3>Assign technician</h3>
+            <form method="POST" action="{{ url_for('tickets.assign', ticket_id=t.ticket_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                    <label for="staff_id">Technician</label>
+                    <select id="staff_id" name="staff_id">
+                        <option value="">Choose...</option>
+                        {% for s in staff %}<option value="{{ s.user_id }}" {{ 'selected' if s.user_id == t.assigned_staff_id }}>{{ s.full_name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Assign</button>
+            </form>
+        </section>
+        {% endif %}
+
+        {% if can_update %}
+        <section class="panel">
+            <h3>Update ticket</h3>
+            <form method="POST" action="{{ url_for('tickets.update_status', ticket_id=t.ticket_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                    <label for="status">Status</label>
+                    <select id="status" name="status">
+                        <option value="">Keep as {{ STATUS_LABELS[t.status] }}</option>
+                        {% for s in status_options %}<option value="{{ s }}">{{ STATUS_LABELS[s] }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="priority">Priority</label>
+                    <select id="priority" name="priority">
+                        {% for k, v in PRIORITIES.items() %}<option value="{{ k }}" {{ 'selected' if k == t.priority }}>{{ v }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="notes">Notes</label>
+                    <textarea id="notes" name="notes" rows="4" maxlength="2000" placeholder="What did you do? Required when marking as Resolved."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Save update</button>
+            </form>
+        </section>
+        {% endif %}
+
+        {% if can_confirm %}
+        <section class="panel">
+            <h3>Is it solved?</h3>
+            <form method="POST" action="{{ url_for('tickets.close_ticket', ticket_id=t.ticket_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                    <label for="rating">How was the service? (optional)</label>
+                    <select id="rating" name="rating">
+                        <option value="">No rating</option>
+                        <option value="5">5 - Excellent</option><option value="4">4 - Good</option>
+                        <option value="3">3 - Okay</option><option value="2">2 - Poor</option><option value="1">1 - Very poor</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="feedback">Comments (optional)</label>
+                    <textarea id="feedback" name="feedback" rows="3" maxlength="500"></textarea>
+                </div>
+                <button type="submit" class="btn btn-ok btn-sm">Yes, it is solved. Close ticket</button>
+            </form>
+        </section>
+        <section class="panel">
+            <h3>Still not working?</h3>
+            <form method="POST" action="{{ url_for('tickets.reopen', ticket_id=t.ticket_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                    <label for="reason">What is still wrong?</label>
+                    <textarea id="reason" name="reason" rows="3" maxlength="2000" required></textarea>
+                </div>
+                <button type="submit" class="btn btn-line-danger btn-sm">Re-open ticket</button>
+            </form>
+        </section>
+        {% endif %}
+    </aside>
+</div>
+{% endblock %}

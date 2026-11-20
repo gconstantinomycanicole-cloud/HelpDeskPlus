@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block body %}
+{% set ep = request.endpoint %}
 <div class="app-shell">
     <aside class="sidebar">
         <a class="brand" href="{{ url_for('dashboard') }}">
@@ -11,19 +12,23 @@
         </a>
 
         <nav class="side-nav" aria-label="Main">
-            <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' }}">Dashboard</a>
+            <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' }}">Dashboard</a>
             {% if nav_user.role == 'ADMIN' %}
-                <a href="{{ url_for('admin_users') }}" class="{{ 'active' if request.endpoint == 'admin_users' }}">Manage Users</a>
-                <a href="{{ url_for('admin_staff_new') }}" class="{{ 'active' if request.endpoint == 'admin_staff_new' }}">Create IT Staff</a>
-                <span>All Tickets <small>Soon</small></span>
-                <span>Reports <small>Soon</small></span>
+                <a href="{{ url_for('tickets.queue') }}" class="{{ 'active' if ep in ('tickets.queue', 'tickets.detail') }}">All Tickets</a>
+                <a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep in ('admin.users', 'admin.user_edit') }}">Manage Users</a>
+                <a href="{{ url_for('admin.staff_new') }}" class="{{ 'active' if ep == 'admin.staff_new' }}">Create IT Staff</a>
+                <a href="{{ url_for('admin.categories') }}" class="{{ 'active' if ep == 'admin.categories' }}">Categories</a>
+                <a href="{{ url_for('admin.reports') }}" class="{{ 'active' if ep == 'admin.reports' }}">Reports</a>
+                <a href="{{ url_for('admin.settings') }}" class="{{ 'active' if ep == 'admin.settings' }}">System Settings</a>
+                <a href="{{ url_for('admin.audit_log') }}" class="{{ 'active' if ep == 'admin.audit_log' }}">Activity Log</a>
             {% elif nav_user.role == 'STAFF' %}
-                <span>Ticket Queue <small>Soon</small></span>
-                <span>My Assignments <small>Soon</small></span>
+                <a href="{{ url_for('tickets.queue') }}" class="{{ 'active' if ep == 'tickets.queue' }}">Ticket Queue</a>
+                <a href="{{ url_for('tickets.assigned') }}" class="{{ 'active' if ep == 'tickets.assigned' }}">Assigned Tickets</a>
             {% else %}
-                <span>Submit a Ticket <small>Soon</small></span>
-                <span>My Tickets <small>Soon</small></span>
+                <a href="{{ url_for('tickets.new_ticket') }}" class="{{ 'active' if ep == 'tickets.new_ticket' }}">Submit a Ticket</a>
+                <a href="{{ url_for('tickets.mine') }}" class="{{ 'active' if ep == 'tickets.mine' }}">My Tickets</a>
             {% endif %}
+            <a href="{{ url_for('account.profile') }}" class="{{ 'active' if ep in ('account.profile', 'account.password') }}">Profile Settings</a>
         </nav>
 
         <p class="side-foot">&copy; {{ current_year }} Marikina Polytechnic College</p>
@@ -33,11 +38,15 @@
         <header class="topbar">
             <h1>{% block page_title %}{% endblock %}</h1>
             <div class="user-chip">
+                <a class="bell" href="{{ url_for('account.notifications') }}" aria-label="Notifications{% if nav_user.unread %} ({{ nav_user.unread }} unread){% endif %}" title="Notifications">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                    {% if nav_user.unread %}<span class="bell-count">{{ nav_user.unread if nav_user.unread < 99 else '99+' }}</span>{% endif %}
+                </a>
                 {% include "_theme_toggle.html" %}
-                <div class="user-meta">
+                <a class="user-meta" href="{{ url_for('account.profile') }}">
                     <strong>{{ nav_user.name }}</strong>
                     <span class="badge">{{ nav_user.role_label }}</span>
-                </div>
+                </a>
                 <div class="avatar" aria-hidden="true">{{ nav_user.initials }}</div>
                 <form method="POST" action="{{ url_for('logout') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

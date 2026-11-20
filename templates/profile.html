@@ -1,0 +1,49 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import field, select_field, name_fields %}
+{% from "_ticket_macros.html" import status_badge %}
+{% block title %}Profile Settings{% endblock %}
+{% block page_title %}Profile Settings{% endblock %}
+{% block page %}
+<div class="panels">
+    <section class="panel">
+        <h3>Edit your profile</h3>
+        {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+        <form method="POST" novalidate data-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ name_fields(values, errors) }}
+            {{ field('phone', 'Mobile Number (optional)', value=values.phone, error=errors.phone,
+                     placeholder='e.g. 0917 123 4567', autocomplete='tel', validate='phone', fmt='phone', maxlength=20) }}
+            {{ field('department', 'Program / College / Office' if is_student else 'College / Department / Office',
+                     value=values.department, error=errors.department, placeholder='e.g. College of Engineering',
+                     validate='dept' if needs_department else 'deptopt', fmt='phrase', maxlength=80) }}
+            {% if is_student %}
+                {{ select_field('year_level', 'Year Level', year_levels, selected=values.year_level,
+                                error=errors.year_level, rule='yearlevel', placeholder='Select year level') }}
+            {% endif %}
+            <div class="btn-row">
+                <button type="submit" class="btn btn-primary">Save Changes</button>
+            </div>
+        </form>
+    </section>
+
+    <div class="stack-col">
+        <section class="panel">
+            <h3>Your account</h3>
+            <dl>
+                <dt>Username</dt><dd>{{ profile.username }}</dd>
+                <dt>Email</dt><dd>{{ profile.email }}</dd>
+                <dt>Account type</dt><dd><span class="badge">{{ nav_user.role_label }}</span></dd>
+                {% if profile.id_number %}<dt>ID number</dt><dd>{{ profile.id_number }}</dd>{% endif %}
+                <dt>Status</dt><dd><span class="badge badge-active">Active</span></dd>
+                {% if profile.created_at %}<dt>Member since</dt><dd>{{ profile.created_at|dday }}</dd>{% endif %}
+            </dl>
+            <p class="hint">Your username, email and ID can only be changed by an administrator.</p>
+        </section>
+        <section class="panel">
+            <h3>Password</h3>
+            <p class="lead" style="margin-bottom:14px">To change your password, confirm your current one and we will email a confirmation link to {{ masked_email }}.</p>
+            <a class="btn btn-ghost" href="{{ url_for('account.password') }}">Change password</a>
+        </section>
+    </div>
+</div>
+{% endblock %}

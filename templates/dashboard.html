@@ -1,36 +1,97 @@
 {% extends "app_base.html" %}
 {% from "_admin_macros.html" import row_actions %}
+{% from "_ticket_macros.html" import status_badge, priority_badge %}
 {% block title %}Dashboard{% endblock %}
 {% block page_title %}Dashboard{% endblock %}
+
+{% macro ticket_table(rows, show_requester=false) %}
+{% if rows %}
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Ticket</th>{% if show_requester %}<th>Requester</th>{% endif %}<th>Priority</th><th>Status</th><th>Due</th></tr></thead>
+        <tbody>
+        {% for t in rows %}
+            <tr>
+                <td><a href="{{ url_for('tickets.detail', ticket_id=t.ticket_id) }}"><strong>{{ t.ticket_number }}</strong></a><small>{{ t.title }}</small></td>
+                {% if show_requester %}<td>{{ t.requester_name }}</td>{% endif %}
+                <td>{{ priority_badge(t.priority) }}</td>
+                <td>{{ status_badge(t.status) }}</td>
+                <td>{{ t.due_at|dday }}{% if t.is_overdue %} <span class="pill pr-urgent">Overdue</span>{% endif %}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+    <p class="empty">Nothing to show yet.</p>
+{% endif %}
+{% endmacro %}
+
 {% block page %}
 <div class="greeting">
     <h2>Welcome, {{ first_name }}</h2>
-    {% if nav_user.role == 'ADMIN' %}
-        <p>You are managing HelpDesk+ as an administrator.</p>
-    {% elif nav_user.role == 'STAFF' %}
-        <p>You are signed in as IT Staff.</p>
-    {% else %}
-        <p>Your account is approved and connected to HelpDesk+.</p>
-    {% endif %}
+    {% if nav_user.role == 'ADMIN' %}<p>You are managing HelpDesk+ as an administrator.</p>
+    {% elif nav_user.role == 'STAFF' %}<p>Your assigned work and the open queue at a glance.</p>
+    {% else %}<p>Report an IT concern and follow it until it is solved.</p>{% endif %}
 </div>
 
-{% if nav_user.role == 'ADMIN' %}
-    <section class="stats" aria-label="System summary">
-        <div class="stat {{ 'attention' if stats.pending }}">
-            <a href="{{ url_for('admin_users', status='PENDING') }}">
-                <div class="num">{{ stats.pending }}</div><div class="lbl">Pending approvals</div>
-            </a>
-        </div>
-        <div class="stat"><a href="{{ url_for('admin_users', status='ACTIVE') }}"><div class="num">{{ stats.active }}</div><div class="lbl">Active accounts</div></a></div>
-        <div class="stat"><div class="num">{{ stats.staff }}</div><div class="lbl">IT Staff</div></div>
-        <div class="stat"><a href="{{ url_for('admin_users') }}"><div class="num">{{ stats.total }}</div><div class="lbl">Total accounts</div></a></div>
+{# ================= REQUESTER ================= #}
+{% if nav_user.role == 'REQUESTER' %}
+    <section class="stats" aria-label="My tickets">
+        <div class="stat"><div class="num">{{ counts.open }}</div><div class="lbl">Open</div></div>
+        <div class="stat"><div class="num">{{ counts.progress }}</div><div class="lbl">In progress</div></div>
+        <div class="stat {{ 'attention' if counts.resolved }}"><div class="num">{{ counts.resolved }}</div><div class="lbl">Waiting for your confirmation</div></div>
+        <div class="stat"><div class="num">{{ counts.total }}</div><div class="lbl">Total submitted</div></div>
     </section>
-
     <section class="panel">
         <div class="panel-head">
-            <h3>Waiting for approval</h3>
-            <a class="btn btn-sm btn-ghost" href="{{ url_for('admin_users', status='PENDING') }}">View all</a>
+            <h3>Recent tickets</h3>
+            <div class="actions">
+                <a class="btn btn-sm btn-ghost" href="{{ url_for('tickets.mine') }}">View all</a>
+                <a class="btn btn-sm btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>
+            </div>
         </div>
+        {{ ticket_table(recent) }}
+    </section>
+    {% if setting('support_contact') %}
+    <p class="help-note">Need help right away? Visit: <strong>{{ setting('support_contact') }}</strong></p>
+    {% endif %}
+
+{# ================= IT STAFF ================= #}
+{% elif nav_user.role == 'STAFF' %}
+    <section class="stats" aria-label="My work">
+        <div class="stat"><a href="{{ url_for('tickets.assigned') }}"><div class="num">{{ counts.assigned }}</div><div class="lbl">Assigned to me</div></a></div>
+        <div class="stat"><div class="num">{{ counts.progress }}</div><div class="lbl">In progress</div></div>
+        <div class="stat {{ 'attention' if counts.unassigned }}"><a href="{{ url_for('tickets.queue') }}"><div class="num">{{ counts.unassigned }}</div><div class="lbl">Waiting in the queue</div></a></div>
+        <div class="stat {{ 'attention' if counts.overdue }}"><div class="num">{{ counts.overdue }}</div><div class="lbl">Overdue</div></div>
+    </section>
+    <section class="panel">
+        <div class="panel-head">
+            <h3>My active tickets</h3>
+            <a class="btn btn-sm btn-primary" href="{{ url_for('tickets.queue') }}">Open the queue</a>
+        </div>
+        {{ ticket_table(recent, true) }}
+    </section>
+    <p class="help-note">You resolved <strong>{{ counts.resolved_month }}</strong> ticket{{ '' if counts.resolved_month == 1 else 's' }} this month.</p>
+
+{# ================= ADMIN ================= #}
+{% else %}
+    <section class="stats" aria-label="System summary">
+        <div class="stat {{ 'attention' if stats.pending }}"><a href="{{ url_for('admin.users', status='PENDING') }}"><div class="num">{{ stats.pending }}</div><div class="lbl">Accounts to approve</div></a></div>
+        <div class="stat"><a href="{{ url_for('tickets.queue', status='ACTIVE') }}"><div class="num">{{ stats.open }}</div><div class="lbl">Active tickets</div></a></div>
+        <div class="stat {{ 'attention' if stats.unassigned }}"><a href="{{ url_for('tickets.queue', assign='unassigned') }}"><div class="num">{{ stats.unassigned }}</div><div class="lbl">Not yet assigned</div></a></div>
+        <div class="stat {{ 'attention' if stats.overdue }}"><a href="{{ url_for('tickets.queue', overdue='1') }}"><div class="num">{{ stats.overdue }}</div><div class="lbl">Overdue</div></a></div>
+    </section>
+    <section class="stats" aria-label="More numbers">
+        <div class="stat"><div class="num">{{ stats.resolved_week }}</div><div class="lbl">Resolved this week</div></div>
+        <div class="stat"><div class="num">{{ stats.tickets }}</div><div class="lbl">Tickets in total</div></div>
+        <div class="stat"><div class="num">{{ stats.staff }}</div><div class="lbl">IT staff</div></div>
+        <div class="stat"><a href="{{ url_for('admin.users') }}"><div class="num">{{ stats.total }}</div><div class="lbl">Accounts</div></a></div>
+    </section>
+
+    <section class="panel" style="margin-bottom:16px">
+        <div class="panel-head"><h3>Waiting for approval</h3>
+            <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.users', status='PENDING') }}">View all</a></div>
         {% if pending %}
         <div class="table-wrap">
             <table class="table">
@@ -53,39 +114,10 @@
         {% endif %}
     </section>
 
-{% else %}
-    <div class="panels">
-        <section class="panel">
-            <h3>Your account</h3>
-            <dl>
-                <dt>Full name</dt><dd>{{ profile.full_name or '-' }}</dd>
-                <dt>Username</dt><dd>{{ profile.username }}</dd>
-                <dt>Email</dt><dd>{{ profile.email }}</dd>
-                <dt>Account type</dt><dd><span class="badge">{{ nav_user.role_label }}</span></dd>
-                {% if profile.id_number %}
-                <dt>{{ 'Student number' if profile.year_level else 'Employee ID' }}</dt><dd>{{ profile.id_number }}</dd>
-                {% endif %}
-                {% if profile.department %}
-                <dt>{{ 'Program' if profile.year_level else 'Department' }}</dt><dd>{{ profile.department }}</dd>
-                {% endif %}
-                {% if profile.year_level %}<dt>Year level</dt><dd>{{ profile.year_level }}</dd>{% endif %}
-                <dt>Status</dt><dd><span class="badge badge-active">Active</span></dd>
-            </dl>
-        </section>
-
-        <section class="panel">
-            <h3>What's coming next</h3>
-            <ul class="roadmap">
-                <li><span class="dot on"></span><div>Account, approval and login<small>Available now</small></div></li>
-                {% if nav_user.role == 'STAFF' %}
-                <li><span class="dot"></span><div>Ticket queue<small>See and pick up new tickets</small></div></li>
-                <li><span class="dot"></span><div>Assignments and status updates<small>Work tickets through to resolution</small></div></li>
-                {% else %}
-                <li><span class="dot"></span><div>Ticket submission<small>Report an IT concern</small></div></li>
-                <li><span class="dot"></span><div>Ticket tracking<small>Follow each request to resolution</small></div></li>
-                {% endif %}
-            </ul>
-        </section>
-    </div>
+    <section class="panel">
+        <div class="panel-head"><h3>Latest tickets</h3>
+            <a class="btn btn-sm btn-ghost" href="{{ url_for('tickets.queue') }}">All tickets</a></div>
+        {{ ticket_table(recent, true) }}
+    </section>
 {% endif %}
 {% endblock %}

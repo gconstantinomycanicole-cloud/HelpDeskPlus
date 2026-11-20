@@ -1,0 +1,25 @@
+{% extends "app_base.html" %}
+{% block title %}Activity Log{% endblock %}
+{% block page_title %}Activity Log{% endblock %}
+{% block page %}
+<div class="greeting"><h2>Activity log</h2><p>The latest 150 administrator and security actions.</p></div>
+<div class="table-wrap">
+    {% if rows %}
+    <table class="table">
+        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>About</th><th>Details</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+            {% set who = people.get(r.actor_id) %}
+            <tr>
+                <td>{{ r.created_at|dt }}</td>
+                <td>{{ who.full_name if who else 'System' }}</td>
+                <td><span class="pill st-assigned">{{ r.action|replace('_', ' ')|title }}</span></td>
+                <td>{{ r.entity|title }}{% if r.entity_id %}<small>{{ r.entity_id[:36] }}</small>{% endif %}</td>
+                <td>{% for k, v in (r.details or {}).items() %}<small>{{ k }}: {{ v }}</small>{% endfor %}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}<p class="empty">Nothing has been logged yet.</p>{% endif %}
+</div>
+{% endblock %}

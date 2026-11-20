@@ -138,9 +138,9 @@ def send_password_changed(to, name, when, method, recovery_url, allow_console=Fa
         f"The password for your HelpDesk+ account was changed on {when}, "
         f"using {method}.\n\n"
         "If you made this change, no further action is needed.\n"
-        "If you did NOT make this change, reset your password immediately here:\n"
-        f"{recovery_url}\n"
-        "and contact the IT office.\n\n- HelpDesk+, Marikina Polytechnic College"
+        "If you did NOT make this change, reset your password immediately"
+        + (f" here:\n{recovery_url}\nand" if recovery_url else " and")
+        + " contact the IT office.\n\n- HelpDesk+, Marikina Polytechnic College"
     )
     body = (
         f"<p>Hello {html.escape(name)},</p>"
@@ -150,5 +150,38 @@ def send_password_changed(to, name, when, method, recovery_url, allow_console=Fa
         '<p style="background:#fdecea;color:#b4231b;padding:12px 14px;border-radius:8px">'
         "Didn't make this change? Reset your password right away and contact the IT office.</p>"
     )
-    page = _wrap("Your password was updated", body, "Reset my password", recovery_url)
+    page = _wrap("Your password was updated", body,
+                 "Reset my password" if recovery_url else None, recovery_url or None)
     return send_email(to, "Your HelpDesk+ password was updated", text, page, allow_console)
+
+
+def send_notice(to, subject, heading, name, message, link="", allow_console=False):
+    """General notification (ticket updates, account approved, ...).
+    Plain, short and link-only: no attachments, nothing to download."""
+    text = f"Hello {name},\n\n{message}\n"
+    if link:
+        text += f"\nOpen it here: {link}\n"
+    text += "\n- HelpDesk+, Marikina Polytechnic College"
+    body = f"<p>Hello {html.escape(name)},</p><p>{html.escape(message)}</p>"
+    page = _wrap(heading, body, "Open in HelpDesk+" if link else None, link or None)
+    return send_email(to, subject, text, page, allow_console)
+
+
+def send_change_confirmation(to, name, link, minutes, allow_console=False):
+    """Sent when a signed-in user asks to change their password."""
+    text = (
+        f"Hello {name},\n\n"
+        "You asked to change the password of your HelpDesk+ account.\n"
+        f"Confirm it is you by opening this link (valid for {minutes} minutes, one use):\n\n"
+        f"{link}\n\n"
+        "If you did not ask for this, do not open the link and contact the IT office. "
+        "Your password will not change.\n\n- HelpDesk+, Marikina Polytechnic College"
+    )
+    body = (
+        f"<p>Hello {html.escape(name)},</p>"
+        "<p>You asked to change the password of your HelpDesk+ account. "
+        f"Confirm it is you with the button below. The link is valid for <strong>{minutes} minutes</strong> "
+        "and works once.</p>"
+    )
+    page = _wrap("Confirm your password change", body, "Confirm and choose a new password", link)
+    return send_email(to, "Confirm your HelpDesk+ password change", text, page, allow_console)

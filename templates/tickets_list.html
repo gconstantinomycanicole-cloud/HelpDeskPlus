@@ -1,0 +1,81 @@
+{% extends "app_base.html" %}
+{% from "_ticket_macros.html" import status_badge, priority_badge, pager %}
+{% block title %}{{ heading }}{% endblock %}
+{% block page_title %}{{ heading }}{% endblock %}
+{% block page %}
+<div class="page-head">
+    <div class="greeting" style="margin:0"><h2>{{ heading }}</h2><p>{{ subtitle }}</p></div>
+    {% if scope == 'mine' %}<a class="btn btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>{% endif %}
+</div>
+
+<form class="filters" method="GET" action="{{ url_for(endpoint) }}">
+    <input type="search" name="q" value="{{ f.q }}" placeholder="Search number, title or requester" aria-label="Search tickets">
+    <select name="status" aria-label="Status">
+        <option value="">All statuses</option>
+        <option value="ACTIVE" {{ 'selected' if f.status == 'ACTIVE' }}>Active (not resolved)</option>
+        {% for s in TICKET_STATUSES %}<option value="{{ s }}" {{ 'selected' if f.status == s }}>{{ STATUS_LABELS[s] }}</option>{% endfor %}
+    </select>
+    <select name="priority" aria-label="Priority">
+        <option value="">All priorities</option>
+        {% for k, v in PRIORITIES.items() %}<option value="{{ k }}" {{ 'selected' if f.priority == k }}>{{ v }}</option>{% endfor %}
+    </select>
+    <select name="category" aria-label="Category">
+        <option value="">All categories</option>
+        {% for c in categories %}<option value="{{ c.category_id }}" {{ 'selected' if f.category == c.category_id|string }}>{{ c.category_name }}</option>{% endfor %}
+    </select>
+    {% if scope == 'queue' %}
+    <select name="assign" aria-label="Assignment">
+        <option value="all" {{ 'selected' if f.assign == 'all' }}>Assigned or not</option>
+        <option value="unassigned" {{ 'selected' if f.assign == 'unassigned' }}>Not yet assigned</option>
+        <option value="assigned" {{ 'selected' if f.assign == 'assigned' }}>Already assigned</option>
+    </select>
+    {% endif %}
+    <label class="check inline"><input type="checkbox" name="overdue" value="1" {{ 'checked' if f.overdue }}> Overdue only</label>
+    <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for(endpoint, assign='all' if scope == 'queue' else None) }}">Reset</a>
+</form>
+
+<div class="table-wrap">
+    {% if rows %}
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Ticket</th><th>Category</th>
+                {% if scope != 'mine' %}<th>Requester</th>{% endif %}
+                <th>Priority</th><th>Status</th>
+                {% if scope != 'assigned' %}<th>Assigned to</th>{% endif %}
+                <th>Due</th>
+                {% if scope == 'queue' and nav_user.role == 'STAFF' %}<th></th>{% endif %}
+            </tr>
+        </thead>
+        <tbody>
+        {% for t in rows %}
+            <tr>
+                <td><a href="{{ url_for('tickets.detail', ticket_id=t.ticket_id) }}"><strong>{{ t.ticket_number }}</strong></a><small>{{ t.title }}</small></td>
+                <td>{{ t.category_name }}</td>
+                {% if scope != 'mine' %}<td>{{ t.requester_name }}</td>{% endif %}
+                <td>{{ priority_badge(t.priority) }}</td>
+                <td>{{ status_badge(t.status) }}</td>
+                {% if scope != 'assigned' %}<td>{{ t.staff_name or 'Not assigned' }}</td>{% endif %}
+                <td>{{ t.due_at|dday }}{% if t.is_overdue %}<small class="late">Overdue</small>{% endif %}</td>
+                {% if scope == 'queue' and nav_user.role == 'STAFF' %}
+                <td>
+                    {% if t.status == 'OPEN' and not t.assigned_staff_id %}
+                    <form method="POST" action="{{ url_for('tickets.accept', ticket_id=t.ticket_id) }}" class="inline-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm btn-ok">Accept</button>
+                    </form>
+                    {% endif %}
+                </td>
+                {% endif %}
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+        <p class="empty">No tickets match this view.</p>
+    {% endif %}
+</div>
+<p class="result-count">{{ total }} ticket{{ '' if total == 1 else 's' }}</p>
+{{ pager(endpoint, page, pages, base_args) }}
+{% endblock %}

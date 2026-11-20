@@ -1,0 +1,90 @@
+{% extends "app_base.html" %}
+{% from "_ticket_macros.html" import status_badge, priority_badge %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}Reports{% endblock %}
+
+{% macro bars(items, total) %}
+<ul class="bars">
+    {% for label, n in items %}
+    <li>
+        <span class="bar-label">{{ label }}</span>
+        <span class="bar-track"><span class="bar-fill" style="width: {{ (100 * n / total)|round|int if total else 0 }}%"></span></span>
+        <span class="bar-num">{{ n }}</span>
+    </li>
+    {% else %}<li class="empty small">No data.</li>{% endfor %}
+</ul>
+{% endmacro %}
+
+{% block page %}
+{% set status_items = [] %}
+{% for k, v in r.by_status.items() %}{% if status_items.append((STATUS_LABELS[k], v)) %}{% endif %}{% endfor %}
+{% set priority_items = [] %}
+{% for k, v in r.by_priority.items() %}{% if priority_items.append((PRIORITIES[k], v)) %}{% endif %}{% endfor %}
+
+<div class="print-only report-head">
+    <h2>HelpDesk+ Ticket Report</h2>
+    <p>Marikina Polytechnic College &middot; {{ start|string }} to {{ end|string }} &middot; Generated {{ generated }}</p>
+</div>
+
+<div class="page-head no-print">
+    <div class="greeting" style="margin:0"><h2>Ticket report</h2><p>Summary of tickets submitted in the chosen period.</p></div>
+    <div class="actions">
+        <a class="btn btn-ghost" href="{{ url_for('admin.reports_export', **{'from': start, 'to': end}) }}">Download CSV</a>
+        <button type="button" class="btn btn-primary" data-print>Print / Save as PDF</button>
+    </div>
+</div>
+
+<form class="filters no-print" method="GET" action="{{ url_for('admin.reports') }}">
+    <label>From <input type="date" name="from" value="{{ start }}" required></label>
+    <label>To <input type="date" name="to" value="{{ end }}" required></label>
+    <button type="submit" class="btn btn-primary btn-sm">Generate report</button>
+</form>
+
+<section class="stats" aria-label="Key numbers">
+    <div class="stat"><div class="num">{{ r.total }}</div><div class="lbl">Tickets submitted</div></div>
+    <div class="stat"><div class="num">{{ r.resolved }}</div><div class="lbl">Resolved or closed</div></div>
+    <div class="stat"><div class="num">{{ fmt_hours(r.avg_resolution) }}</div><div class="lbl">Average time to resolve</div></div>
+    <div class="stat"><div class="num">{{ (r.sla_pct ~ '%') if r.sla_pct is not none else '-' }}</div><div class="lbl">Resolved within target (SLA)</div></div>
+</section>
+<section class="stats" aria-label="More numbers">
+    <div class="stat"><div class="num">{{ fmt_hours(r.avg_first_response) }}</div><div class="lbl">Average first response</div></div>
+    <div class="stat {{ 'attention' if r.overdue }}"><div class="num">{{ r.overdue }}</div><div class="lbl">Overdue now</div></div>
+    <div class="stat {{ 'attention' if r.unassigned }}"><div class="num">{{ r.unassigned }}</div><div class="lbl">Not yet assigned</div></div>
+    <div class="stat"><div class="num">{{ ('%.1f / 5' % r.avg_rating) if r.avg_rating else '-' }}</div><div class="lbl">Satisfaction ({{ r.rating_count }} rating{{ '' if r.rating_count == 1 else 's' }})</div></div>
+</section>
+
+<div class="panels">
+    <section class="panel"><h3>By status</h3>{{ bars(status_items, r.total) }}</section>
+    <section class="panel"><h3>By priority</h3>{{ bars(priority_items, r.total) }}</section>
+</div>
+<div class="panels" style="margin-top:16px">
+    <section class="panel"><h3>By category</h3>{{ bars(r.by_category, r.total) }}</section>
+    <section class="panel">
+        <h3>Technician workload</h3>
+        {% if r.staff %}
+        <div class="table-wrap"><table class="table">
+            <thead><tr><th>Technician</th><th>Assigned</th><th>Resolved</th><th>Avg time</th><th>Rating</th></tr></thead>
+            <tbody>{% for s in r.staff %}
+                <tr><td>{{ s.name }}</td><td>{{ s.assigned }}</td><td>{{ s.resolved }}</td>
+                    <td>{{ fmt_hours(s.avg_hours) }}</td><td>{{ ('%.1f' % s.avg_rating) if s.avg_rating else '-' }}</td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+        {% else %}<p class="empty small">No tickets were assigned in this period.</p>{% endif %}
+    </section>
+</div>
+
+<section class="panel" style="margin-top:16px">
+    <h3>Latest tickets in this period</h3>
+    {% if recent %}
+    <div class="table-wrap"><table class="table">
+        <thead><tr><th>Ticket</th><th>Category</th><th>Requester</th><th>Priority</th><th>Status</th><th>Assigned to</th><th>Submitted</th></tr></thead>
+        <tbody>{% for t in recent %}
+            <tr><td><strong>{{ t.ticket_number }}</strong><small>{{ t.title }}</small></td><td>{{ t.category_name }}</td>
+                <td>{{ t.requester_name }}</td><td>{{ priority_badge(t.priority) }}</td><td>{{ status_badge(t.status) }}</td>
+                <td>{{ t.staff_name or '-' }}</td><td>{{ t.created_at|dday }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    <p class="hint">Showing up to 25. The CSV download contains every ticket in the period.</p>
+    {% else %}<p class="empty">No tickets were submitted in this period.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,13 @@
+{% macro status_badge(status) %}<span class="pill st-{{ status|slug }}">{{ STATUS_LABELS.get(status, status) }}</span>{% endmacro %}
+
+{% macro priority_badge(priority) %}<span class="pill pr-{{ priority|lower }}">{{ PRIORITIES.get(priority, priority) }}</span>{% endmacro %}
+
+{% macro pager(endpoint, page, pages, args) %}
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+    {% if page > 1 %}<a class="btn btn-sm btn-ghost" href="{{ url_for(endpoint, page=page - 1, **args) }}">Previous</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn btn-sm btn-ghost" href="{{ url_for(endpoint, page=page + 1, **args) }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

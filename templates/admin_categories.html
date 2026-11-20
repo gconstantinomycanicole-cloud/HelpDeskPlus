@@ -1,0 +1,40 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import field %}
+{% block title %}Categories{% endblock %}
+{% block page_title %}Ticket Categories{% endblock %}
+{% block page %}
+<div class="greeting"><h2>Ticket categories</h2><p>Requesters pick one of these when they submit a ticket. Turn a category off to hide it without losing old tickets.</p></div>
+
+<section class="panel" style="margin-bottom:16px">
+    <h3>Add a category</h3>
+    {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+    <form method="POST" novalidate data-form class="cat-add">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {{ field('category_name', 'Name', value=values.category_name, error=errors.category_name,
+                 placeholder='e.g. Audio / Visual', validate='text', minlen=2, maxlength=60, fmt='sentence') }}
+        {{ field('description', 'Description (optional)', value=values.description, error=errors.description,
+                 placeholder='Short explanation shown to staff', validate='', maxlength=200, fmt='sentence') }}
+        <button type="submit" class="btn btn-primary">Add Category</button>
+    </form>
+</section>
+
+<section class="panel">
+    <h3>All categories</h3>
+    <div class="cat-list">
+    {% for c in rows %}
+        <form method="POST" action="{{ url_for('admin.category_update', category_id=c.category_id) }}"
+              class="cat-row {{ '' if c.is_active else 'off' }}" novalidate data-form data-no-autofocus>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ field('cn' ~ c.category_id, 'Name', name='category_name', value=c.category_name,
+                     validate='text', minlen=2, maxlength=60, fmt='sentence') }}
+            {{ field('cd' ~ c.category_id, 'Description', name='description', value=c.description or '',
+                     validate='', maxlength=200, fmt='sentence') }}
+            <label class="check"><input type="checkbox" name="is_active" {{ 'checked' if c.is_active }}> Active</label>
+            <button type="submit" class="btn btn-ghost btn-sm">Save</button>
+        </form>
+    {% else %}
+        <p class="empty">No categories yet.</p>
+    {% endfor %}
+    </div>
+</section>
+{% endblock %}

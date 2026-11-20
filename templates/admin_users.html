@@ -6,20 +6,23 @@
 <div class="page-head">
     <div class="greeting" style="margin:0">
         <h2>Accounts</h2>
-        <p>Approve registrations and manage who can log in.</p>
+        <p>Approve registrations, edit details and manage who can log in.</p>
     </div>
-    <a class="btn btn-primary" href="{{ url_for('admin_staff_new') }}">Create IT Staff</a>
+    <div class="actions">
+        <a class="btn btn-ghost" href="{{ url_for('admin.users_export') }}">Download CSV</a>
+        <a class="btn btn-primary" href="{{ url_for('admin.staff_new') }}">Create IT Staff</a>
+    </div>
 </div>
 
 <nav class="tabs" aria-label="Filter by status">
     {% for key, label in [('ALL','All'),('PENDING','Pending'),('ACTIVE','Active'),('REJECTED','Rejected'),('DISABLED','Disabled')] %}
-        <a class="tab {{ 'on' if status == key }}" href="{{ url_for('admin_users', status=key, q=q) }}">{{ label }}<small>{{ counts[key] }}</small></a>
+        <a class="tab {{ 'on' if status == key }}" href="{{ url_for('admin.users', status=key, q=q) }}">{{ label }}<small>{{ counts[key] }}</small></a>
     {% endfor %}
 </nav>
 
-<form class="toolbar" method="GET" action="{{ url_for('admin_users') }}">
+<form class="toolbar" method="GET" action="{{ url_for('admin.users') }}">
     <input type="hidden" name="status" value="{{ status }}">
-    <input type="search" name="q" value="{{ q }}" placeholder="Search name, username or email" aria-label="Search users">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search name, username, email or ID" aria-label="Search users">
     <button type="submit" class="btn btn-ghost">Search</button>
 </form>
 
@@ -37,8 +40,11 @@
                 <td>{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
                 <td>{{ u.department or '-' }}<small>{{ u.year_level or '' }}</small></td>
                 <td><span class="badge badge-{{ status_of(u)|lower }}">{{ status_of(u)|capitalize }}</span></td>
-                <td>{{ (u.created_at or '')[:10] }}</td>
-                <td class="actions">{{ row_actions(u, request.full_path.rstrip('?'), session.user_id) }}</td>
+                <td>{{ u.created_at|dday }}</td>
+                <td class="actions">
+                    {{ row_actions(u, request.full_path.rstrip('?'), session.user_id) }}
+                    <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">Edit</a>
+                </td>
             </tr>
         {% endfor %}
         </tbody>

@@ -1,31 +1,32 @@
-# HelpDesk+ (Marikina Polytechnic College)
+# HelpDesk+  |  Marikina Polytechnic College
+IT Help Desk Ticketing and Support Management System (Flask + Supabase).
 
-## Setup
+## Run it
 1. `pip install -r requirements.txt`
-2. Copy `.env.example` to `.env` and fill it in (Supabase keys + SMTP email settings).
-3. Paste `schema.sql` into the Supabase SQL editor and run it (safe to re-run).
-4. In Supabase: Authentication > Providers > Email > turn ON "Confirm email".
-5. `python app.py`, then open http://127.0.0.1:5000 (never open the .html files directly).
+2. Copy `.env.example` to `.env` and fill it in (Supabase keys, SMTP email, APP_BASE_URL).
+3. Supabase > SQL Editor: paste and run all of `schema.sql` (safe to run again).
+4. Supabase > Authentication > Providers > Email: turn ON "Confirm email".
+5. `python app.py`, then open http://127.0.0.1:5000
 
-## Account workflow
-- Student / Faculty / Staff: register -> verify email -> PENDING -> admin approves -> log in.
-- IT Staff: created by the admin (Create IT Staff page, role STAFF) -> log in.
-- Admin: created manually in Supabase; manages everything from the dashboard.
+## Files
+```
+app.py        app setup, security headers, login / register / password recovery
+core.py       shared helpers (database, validation, notifications, settings)
+tickets.py    submit, queue, assign, update, comment, close / re-open
+account.py    profile, change password (email confirmed), notifications
+admin.py      users, categories, reports (CSV / print), settings, activity log
+mailer.py     email sending
+schema.sql    database tables, rules, indexes, view, security
+templates/ static/
+```
 
-## What each user type enters at registration
-- Student: Student Number, Program / Course, Year Level.
-- Faculty: Employee ID, College / Department.
-- Staff: Employee ID, Office / Unit.
-IDs must be unique. The admin sees these details when approving an account.
+## Who can do what
+- Requester (student / faculty / staff): submit tickets, follow them, comment, confirm or re-open, edit profile.
+- IT Staff: ticket queue, accept tickets, update status with notes, internal notes, assigned tickets.
+- Admin: everything above plus approve accounts, create IT staff, categories, reports, settings, activity log.
 
-## Forgot password
-Choose one of two methods:
-- Email link: a one-time link (30 minutes) is emailed; set a new password; a "password updated" email follows.
-- Security questions: answer the 3 questions; set a new password; a "password updated" email follows.
-
-Without SMTP settings, emails are printed in the terminal while running `python app.py` (debug mode).
-
-## Database tables added
-- `password_history`: HASHED passwords + how/when they changed (blocks reuse of the last 5).
-- `password_reset_tokens`: hashed one-time reset tokens.
-- `security_answers`: hashed security answers.
+## Password safety
+- Forgot password: email link (one use, 30 minutes) OR security questions; a "password updated" email follows.
+- Change password (signed in): current password, then an email confirmation link, then a "password updated" email.
+- Reset tokens and passwords are stored only as hashes (`password_reset_tokens`, `password_history`).
+- Emails contain links only. No attachments. Links use APP_BASE_URL, never the request's Host header.

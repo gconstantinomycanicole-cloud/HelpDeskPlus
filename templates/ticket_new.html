@@ -1,0 +1,46 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import field, select_field, textarea_field %}
+{% block title %}Submit a Ticket{% endblock %}
+{% block page_title %}Submit a Ticket{% endblock %}
+{% block page %}
+{% set priority_options = {} %}
+{% for key, label in PRIORITIES.items() %}{% if priority_options.update({key: label ~ ' - ' ~ PRIORITY_HELP[key]}) %}{% endif %}{% endfor %}
+<section class="panel form-panel-wide">
+    <h3>Report an IT concern</h3>
+    <p class="lead">Tell us what is wrong. The more detail you give, the faster the IT team can help.</p>
+
+    {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+
+    {% if not category_map %}
+        <div class="alert alert-error">No ticket categories are available right now. Please contact the administrator.</div>
+    {% else %}
+    <form method="POST" novalidate data-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        {{ field('title', 'Ticket Title', value=values.title, error=errors.title,
+                 placeholder='e.g. Projector in Room 301 does not turn on', validate='text',
+                 fmt='sentence', maxlength=120, minlen=5, hint='A short summary of the problem.') }}
+
+        <div class="form-grid">
+            {{ select_field('category_id', 'Category', category_map, selected=values.category_id,
+                            error=errors.category_id, rule='selectreq', placeholder='Select a category') }}
+            {{ select_field('priority', 'Priority', priority_options, selected=values.priority or 'NORMAL',
+                            error=errors.priority, rule='selectreq', placeholder='Select a priority') }}
+        </div>
+
+        {{ field('location', 'Location of the Problem', value=values.location, error=errors.location,
+                 placeholder='e.g. Room 301, ELX Building', validate='text', fmt='sentence',
+                 maxlength=120, minlen=2, hint='Building, room or office where the problem is.') }}
+
+        {{ textarea_field('description', 'Description', value=values.description, error=errors.description,
+                          placeholder='What happened? When did it start? What have you already tried?',
+                          validate='text', minlen=10, maxlen=4000, rows=7, fmt='sentenceml') }}
+
+        <div class="btn-row">
+            <button type="submit" class="btn btn-primary">Submit Ticket</button>
+            <button type="button" class="btn btn-ghost" data-clear>Clear</button>
+        </div>
+    </form>
+    {% endif %}
+</section>
+{% endblock %}

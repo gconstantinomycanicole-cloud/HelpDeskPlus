@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}HelpDesk+{% endblock %} | HelpDesk+ MPC</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/mpc-logo.png') }}">
-    <script>
+    <script nonce="{{ csp_nonce }}">
         /* Apply the saved (or system) theme before first paint to avoid a flash. */
         (function () {
             try {

@@ -49,6 +49,17 @@
       v.replace(/[^A-Za-z0-9 &.,'()/-]/g, '').replace(/\s{2,}/g, ' ').replace(/^[^A-Za-z0-9]+/, '')
     ),
     id: (v) => v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20),
+    // ticket title / location / names of things: first letter is a capital
+    sentence: (v) => {
+      const t = v.replace(/^\s+/, '').replace(/\s{2,}/g, ' ');
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    },
+    // long text: first letter is a capital, line breaks are kept
+    sentenceml: (v) => {
+      const t = v.replace(/^\s+/, '');
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    },
+    phone: (v) => v.replace(/[^\d+\s-]/g, '').slice(0, 20),
   };
 
   document.querySelectorAll('[data-format]').forEach((el) => {
@@ -138,6 +149,24 @@
       return /^[A-Za-z0-9][A-Za-z0-9 &.,'()\/-]{1,79}$/.test(v) ? '' : 'Use letters, numbers and basic punctuation (2-80 characters).';
     },
     yearlevel: (v) => (v ? '' : 'Select your year level.'),
+    selectreq: (v, el) => (v ? '' : `Please select a ${labelOf(el)}.`),
+    text: (v, el) => {
+      const t = v.trim();
+      const min = Number(el.dataset.min) || 1;
+      const max = Number(el.dataset.max) || 0;
+      if (!t) return `Please enter the ${labelOf(el)}.`;
+      if (t.length < min) return `Please enter at least ${min} characters.`;
+      if (max && t.length > max) return `Please keep it under ${max} characters.`;
+      return '';
+    },
+    hours: (v) => (/^\d+$/.test(v.trim()) && +v >= 1 && +v <= 720 ? '' : 'Enter whole hours from 1 to 720.'),
+    idopt: (v) => (!v.trim() || /^[A-Za-z0-9-]{3,20}$/.test(v.trim()) ? '' : '3-20 characters: letters, numbers and hyphens only.'),
+    deptopt: (v) => (!v.trim() || /^[A-Za-z0-9][A-Za-z0-9 &.,'()\/-]{1,79}$/.test(v.trim().replace(/\s+/g, ' ')) ? '' : 'Use letters, numbers and basic punctuation (2-80 characters).'),
+    phone: (v) => {
+      const t = v.replace(/[\s()-]/g, '');
+      if (!t) return '';
+      return /^(\+63|63|0)9\d{9}$/.test(t) ? '' : 'Enter a valid mobile number, e.g. 0917 123 4567.';
+    },
     username: (v) => {
       v = v.trim();
       if (!v) return 'Please choose a username.';
@@ -180,7 +209,7 @@
 
   /* ---------- Focus helpers ---------- */
   const focusables = (form) =>
-    [...form.querySelectorAll('input:not([type=hidden]):not([disabled]), select:not([disabled])')];
+    [...form.querySelectorAll('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])')];
 
   /* ---------- Details that depend on the user type ---------- */
   function syncTypeSections(form) {
@@ -259,7 +288,7 @@
     /* Clear button */
     form.querySelectorAll('[data-clear]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        form.querySelectorAll('input:not([type=hidden]), select').forEach((el) => {
+        form.querySelectorAll('input:not([type=hidden]), select, textarea').forEach((el) => {
           if (el.type === 'checkbox') el.checked = false; else el.value = '';
         });
         form.querySelectorAll('input[data-no-middle]').forEach(syncNoMiddle);
@@ -275,8 +304,10 @@
     });
 
     /* Initial focus: first field with a server error, else the first field */
-    const target = form.querySelector('.has-error input, .has-error select') || focusables(form)[0];
-    if (target) target.focus();
+    if (!form.hasAttribute('data-no-autofocus')) {
+      const target = form.querySelector('.has-error input, .has-error select, .has-error textarea') || focusables(form)[0];
+      if (target) target.focus();
+    }
 
     // Show the guide state for any pre-filled password
     form.querySelectorAll('[data-rules-for]').forEach((list) => {
@@ -324,5 +355,15 @@
   }
   document.querySelectorAll('select[data-sq]').forEach((s) => {
     s.addEventListener('change', () => syncQuestions(s.closest('form')));
+  });
+
+  /* ---------- Confirm dialogs and print buttons ---------- */
+  document.querySelectorAll('form[data-confirm]').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      if (!window.confirm(form.dataset.confirm)) e.preventDefault();
+    });
+  });
+  document.querySelectorAll('[data-print]').forEach((btn) => {
+    btn.addEventListener('click', () => window.print());
   });
 })();

@@ -1,0 +1,63 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import field, select_field, name_fields %}
+{% from "_admin_macros.html" import row_actions %}
+{% block title %}Edit Account{% endblock %}
+{% block page_title %}Edit Account{% endblock %}
+{% block page %}
+{% set role_options = {'REQUESTER': 'Requester (student, faculty or staff)', 'STAFF': 'IT Staff', 'ADMIN': 'Administrator'} %}
+<div class="panels">
+    <section class="panel">
+        <h3>{{ person.full_name }} <small class="muted">@{{ person.username }}</small></h3>
+        {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+        <form method="POST" novalidate data-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ name_fields(values, errors) }}
+            <div class="form-grid">
+                {{ field('id_number', 'ID Number', value=values.id_number, error=errors.id_number,
+                         placeholder='Student number or employee ID', validate='idopt', fmt='id', maxlength=20) }}
+                {{ field('phone', 'Mobile Number', value=values.phone, error=errors.phone,
+                         placeholder='e.g. 0917 123 4567', validate='phone', fmt='phone', maxlength=20) }}
+            </div>
+            {{ field('department', 'Program / College / Office', value=values.department, error=errors.department,
+                     placeholder='e.g. College of Engineering', validate='deptopt', fmt='phrase', maxlength=80) }}
+            {% if is_student %}
+                {{ select_field('year_level', 'Year Level', year_levels, selected=values.year_level,
+                                error=errors.year_level, rule='yearlevel', placeholder='Select year level') }}
+            {% endif %}
+            {% if is_self %}
+                <p class="hint">You cannot change your own role.</p>
+            {% else %}
+                {{ select_field('role', 'Role', role_options, selected=values.role, error=errors.role,
+                                rule='selectreq', placeholder='Select a role') }}
+            {% endif %}
+            <div class="btn-row">
+                <button type="submit" class="btn btn-primary">Save Changes</button>
+                <a class="btn btn-ghost" href="{{ url_for('admin.users') }}">Back</a>
+            </div>
+        </form>
+    </section>
+
+    <div class="stack-col">
+        <section class="panel">
+            <h3>Account</h3>
+            <dl>
+                <dt>Email</dt><dd>{{ person.email }}</dd>
+                <dt>Status</dt><dd><span class="badge badge-{{ status_of(person)|lower }}">{{ status_of(person)|capitalize }}</span></dd>
+                <dt>Registered</dt><dd>{{ person.created_at|dday }}</dd>
+                <dt>Last login</dt><dd>{{ person.last_login_at|dt if person.last_login_at else 'Never' }}</dd>
+            </dl>
+            <div class="actions" style="margin-top:14px">{{ row_actions(person, url_for('admin.user_edit', user_id=person.user_id), session.user_id) }}</div>
+        </section>
+        {% if not is_self %}
+        <section class="panel">
+            <h3>Password help</h3>
+            <p class="lead" style="margin-bottom:14px">Email this person a one-time link so they can set a new password. Useful for IT staff, who have no security questions.</p>
+            <form method="POST" action="{{ url_for('admin.user_send_reset', user_id=person.user_id) }}" data-confirm="Send a password reset email to this user?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-ghost">Send password reset email</button>
+            </form>
+        </section>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

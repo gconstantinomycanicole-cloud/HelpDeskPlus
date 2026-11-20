@@ -1,0 +1,31 @@
+{% extends "app_base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block page_title %}Notifications{% endblock %}
+{% block page %}
+<div class="page-head">
+    <div class="greeting" style="margin:0"><h2>Notifications</h2><p>Updates about your tickets and account.</p></div>
+    {% if rows %}
+    <form method="POST" action="{{ url_for('account.read_all') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-ghost btn-sm">Mark all as read</button>
+    </form>
+    {% endif %}
+</div>
+<section class="panel">
+    {% if rows %}
+    <ul class="notes">
+        {% for n in rows %}
+        <li class="{{ '' if n.read_at else 'unread' }}">
+            <a href="{{ url_for('account.open_notification', notification_id=n.notification_id) }}">
+                <strong>{{ n.title }}</strong>
+                <span>{{ n.message }}</span>
+                <small>{{ n.created_at|dt }}</small>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+        <p class="empty">You have no notifications yet.</p>
+    {% endif %}
+</section>
+{% endblock %}

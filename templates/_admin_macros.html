@@ -1,6 +1,6 @@
 {% macro status_form(user, status, label, style, next_url, confirm='') %}
-<form method="POST" action="{{ url_for('admin_set_status', user_id=user.user_id) }}"
-      class="inline-form" {% if confirm %}onsubmit="return confirm('{{ confirm }}');"{% endif %}>
+<form method="POST" action="{{ url_for('admin.set_status', user_id=user.user_id) }}"
+      class="inline-form" {% if confirm %}data-confirm="{{ confirm }}"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="status" value="{{ status }}">
     <input type="hidden" name="next" value="{{ next_url }}">
