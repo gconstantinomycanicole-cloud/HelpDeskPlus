@@ -72,8 +72,7 @@ def send_email(to, subject, text, html_body, allow_console=False):
                 s.login(user, password)
                 s.send_message(msg)
         return "sent"
-    except Exception as e:
-        print(f"EMAIL ERROR: {type(e).__name__}: {e}", flush=True)
+    except Exception:
         log.exception("Could not send email to %s", to)
         return "failed"
 
