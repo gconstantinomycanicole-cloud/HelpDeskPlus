@@ -1,0 +1,30 @@
+{% extends "app_base.html" %}
+{% block title %}{{ a.title }}{% endblock %}
+{% block page_title %}Help Center{% endblock %}
+{% block page %}
+<div class="page-head">
+    <div class="greeting" style="margin:0"><h2>{{ a.title }}</h2>
+        <p>{{ cats.get(a.category_id, 'General') }}{% if not a.is_published %} &middot; Draft (only staff can see it){% endif %}</p></div>
+    <div class="actions">
+        <a class="btn btn-ghost" href="{{ url_for('kb.index') }}">All articles</a>
+        {% if team %}<a class="btn btn-ghost" href="{{ url_for('kb.edit_article', article_id=a.article_id) }}">Edit</a>{% endif %}
+        {% if nav_user.role == 'ADMIN' %}
+        <form method="POST" action="{{ url_for('kb.delete_article', article_id=a.article_id) }}" class="inline-form"
+              data-confirm="Delete this article?" data-confirm-label="Delete" data-confirm-title="Delete article?" data-confirm-danger>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-line-danger">Delete</button></form>
+        {% endif %}
+    </div>
+</div>
+<section class="panel article"><p class="prewrap">{{ a.body }}</p></section>
+
+<section class="panel" style="margin-top:16px">
+    <h3>Did this solve your problem?</h3>
+    <form method="POST" action="{{ url_for('kb.vote', article_id=a.article_id) }}" class="actions">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button name="helpful" value="yes" class="btn btn-sm {{ 'btn-ok' if my_vote is true else 'btn-ghost' }}">Yes, it helped</button>
+        <button name="helpful" value="no" class="btn btn-sm {{ 'btn-line-danger' if my_vote is false else 'btn-ghost' }}">No</button>
+        {% if nav_user.role == 'REQUESTER' %}<a class="btn btn-sm btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>{% endif %}
+    </form>
+    <p class="hint">{{ a.helpful_yes }} of {{ a.helpful_yes + a.helpful_no }} people found this helpful.</p>
+</section>
+{% endblock %}

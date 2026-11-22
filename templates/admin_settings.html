@@ -2,35 +2,102 @@
 {% from "_macros.html" import field %}
 {% block title %}System Settings{% endblock %}
 {% block page_title %}System Settings{% endblock %}
+
+{% macro switch(name, title, text, on) %}
+<label class="switch-row">
+    <input type="checkbox" name="{{ name }}" {{ 'checked' if on }}>
+    <span class="switch" aria-hidden="true"></span>
+    <span class="switch-text"><strong>{{ title }}</strong><small>{{ text }}</small></span>
+</label>
+{% endmacro %}
+
 {% block page %}
-<section class="panel form-panel-wide">
-    <h3>System settings</h3>
-    <p class="lead">These apply to the whole system.</p>
-    {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
-    <form method="POST" novalidate data-form>
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="greeting"><h2>System settings</h2><p>Each box below controls one part of HelpDesk+. Changes apply as soon as you save.</p></div>
+{% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
 
-        <div class="form-section" style="margin-top:0;border-top:0;padding-top:0"><h3>Accounts and email</h3></div>
-        <label class="check big"><input type="checkbox" name="registration_open" {{ 'checked' if values.registration_open == 'true' }}>
-            <span><strong>Registration is open</strong><small>Turn off to stop new people from registering.</small></span></label>
-        <label class="check big"><input type="checkbox" name="email_notifications" {{ 'checked' if values.email_notifications == 'true' }}>
-            <span><strong>Send ticket and account emails</strong><small>Password emails are always sent, whatever this says.</small></span></label>
+<div class="settings-grid">
+<form method="POST" novalidate data-form data-no-autofocus class="settings-main">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        <div class="form-section"><h3>Target time to resolve a ticket (SLA)</h3>
-            <p>How many hours the IT team has for each priority. Tickets still unresolved after that are marked overdue.</p></div>
-        <div class="form-grid">
-            {{ field('sla_hours_urgent', 'Urgent (hours)', type='number', value=values.sla_hours_urgent, error=errors.sla_hours_urgent, validate='hours') }}
-            {{ field('sla_hours_high', 'High (hours)', type='number', value=values.sla_hours_high, error=errors.sla_hours_high, validate='hours') }}
-            {{ field('sla_hours_normal', 'Normal (hours)', type='number', value=values.sla_hours_normal, error=errors.sla_hours_normal, validate='hours') }}
-            {{ field('sla_hours_low', 'Low (hours)', type='number', value=values.sla_hours_low, error=errors.sla_hours_low, validate='hours') }}
+    <section class="panel">
+        <h3>1. Registration</h3>
+        <p class="lead">Who may create an account.</p>
+        {{ switch('registration_open', 'Allow new registrations', 'Turn off to close the Register page. People who already have an account are not affected.', values.registration_open == 'true') }}
+    </section>
+
+    <section class="panel">
+        <h3>2. Email messages</h3>
+        <p class="lead">Which emails HelpDesk+ sends.</p>
+        {{ switch('email_ticket_updates', 'Ticket update emails', 'Sent to the requester when a ticket is received, accepted, put on hold, resolved or closed.', values.email_ticket_updates == 'true') }}
+        {{ switch('email_account_updates', 'Account emails', 'Sent when an administrator approves or rejects a registration.', values.email_account_updates == 'true') }}
+        <p class="hint">Password reset and password-changed emails are security messages. They are always sent, whatever these switches say.</p>
+    </section>
+
+    <section class="panel">
+        <h3>3. Smart assignment</h3>
+        <p class="lead">How new tickets find a technician.</p>
+        {{ switch('auto_assign', 'Assign new tickets automatically', 'The ticket goes to the technician who is on duty, handles that kind of problem, and has the fewest open tickets. If nobody is available it waits in the queue.', values.auto_assign == 'true') }}
+        {{ field('outage_threshold', 'Outage alert after how many similar reports?', type='number', value=values.outage_threshold, error=errors.outage_threshold, validate='outage',
+                 hint='When this many people report the same kind of problem in the same place within 24 hours, staff and admins get an alert.') }}
+    </section>
+
+    <section class="panel">
+        <h3>4. Service targets</h3>
+        <p class="lead">How fast the IT team should react. Late tickets are flagged. Time spent On Hold does not count against the resolve target.</p>
+        <div class="target-table">
+            <div class="target-head"><span>Priority</span><span>First response within (hours)</span><span>Resolve within (hours)</span></div>
+            {% for pr in keys %}
+            <div class="target-row">
+                <strong>{{ pr|capitalize }}</strong>
+                {{ field('response_hours_' ~ pr, 'Response ' ~ pr, type='number', value=values['response_hours_' ~ pr], error=errors['response_hours_' ~ pr], validate='hours') }}
+                {{ field('sla_hours_' ~ pr, 'Resolve ' ~ pr, type='number', value=values['sla_hours_' ~ pr], error=errors['sla_hours_' ~ pr], validate='hours') }}
+            </div>
+            {% endfor %}
         </div>
+    </section>
 
-        <div class="form-section"><h3>Help</h3></div>
+    <section class="panel">
+        <h3>5. Region and help</h3>
+        <div class="field {{ 'has-error' if errors.timezone }}">
+            <label for="timezone">Time zone</label>
+            <select id="timezone" name="timezone" data-validate="selectreq">
+                {% for key, info in timezones.items() %}<option value="{{ key }}" {{ 'selected' if values.timezone == key }}>{{ info[0] }}</option>{% endfor %}
+            </select>
+            <small class="hint">All dates and the reports use this time zone.</small>
+            <p class="error-text" id="timezone-error" role="alert">{{ errors.timezone }}</p>
+        </div>
         {{ field('support_contact', 'Where can users get help?', value=values.support_contact, error=errors.support_contact,
                  placeholder='e.g. IT Support Office, 2nd floor', validate='', maxlength=120, fmt='sentence',
                  hint='Shown on the requester dashboard.') }}
+    </section>
 
-        <div class="btn-row"><button type="submit" class="btn btn-primary">Save Settings</button></div>
-    </form>
-</section>
+    <div class="btn-row"><button type="submit" class="btn btn-primary">Save Settings</button></div>
+</form>
+
+<aside class="settings-side">
+    <section class="panel">
+        <h3>Email connection</h3>
+        {% if email.configured %}
+            <p><span class="pill st-resolved">Connected</span></p>
+            <p class="hint">Sending through {{ email.host }} as {{ email.sender }}.</p>
+        {% else %}
+            <p><span class="pill pr-urgent">Not set up</span></p>
+            <p class="hint">No emails can be delivered. In debug mode they print in the terminal. Fill SMTP_HOST, SMTP_USER and SMTP_PASSWORD in the .env file.</p>
+        {% endif %}
+        <p class="hint">Links in emails open: <strong>{{ email.base_url or 'this computer only (APP_BASE_URL is empty)' }}</strong></p>
+        <form method="POST" action="{{ url_for('admin.test_email') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-ghost btn-sm">Send a test email to me</button>
+        </form>
+    </section>
+    <section class="panel">
+        <h3>Other tools</h3>
+        <ul class="plain-links">
+            <li><a href="{{ url_for('admin.health') }}">System health check</a></li>
+            <li><a href="{{ url_for('admin.announcements') }}">Post an announcement</a></li>
+            <li><a href="{{ url_for('admin.categories') }}">Ticket categories</a></li>
+        </ul>
+    </section>
+</aside>
+</div>
 {% endblock %}

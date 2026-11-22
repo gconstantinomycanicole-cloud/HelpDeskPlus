@@ -1,0 +1,49 @@
+{% extends "app_base.html" %}
+{% from "_ticket_macros.html" import status_badge, priority_badge %}
+{% block title %}{{ a.asset_tag }}{% endblock %}
+{% block page_title %}Equipment{% endblock %}
+{% block page %}
+<div class="page-head">
+    <div class="greeting" style="margin:0"><h2>{{ a.name }}</h2><p>{{ a.asset_tag }} &middot; {{ a.asset_type }} &middot; {{ a.location or 'No location' }}</p></div>
+    <div class="actions">
+        <a class="btn btn-ghost" href="{{ url_for('assets.edit', asset_id=a.asset_id) }}">Edit</a>
+        <a class="btn btn-primary" target="_blank" href="{{ url_for('assets.labels', id=a.asset_id) }}">Print QR label</a>
+    </div>
+</div>
+
+{% if recent >= 5 %}
+<div class="alert alert-error" role="status"><strong>Reported often.</strong> {{ recent }} tickets in the last 90 days. This item may need repair or replacement.</div>
+{% endif %}
+
+<div class="panels">
+    <section class="panel">
+        <h3>Tickets for this equipment</h3>
+        {% if tickets %}
+        <div class="table-wrap"><table class="table">
+            <thead><tr><th>Ticket</th><th>Reported by</th><th>Priority</th><th>Status</th><th>Date</th></tr></thead>
+            <tbody>{% for t in tickets %}
+                <tr><td><a href="{{ url_for('tickets.detail', ticket_id=t.ticket_id) }}"><strong>{{ t.ticket_number }}</strong></a><small>{{ t.title }}</small></td>
+                    <td>{{ t.requester_name }}</td><td>{{ priority_badge(t.priority) }}</td><td>{{ status_badge(t.status) }}</td><td>{{ t.created_at|dday }}</td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+        {% else %}<p class="empty small">No tickets yet for this equipment.</p>{% endif %}
+    </section>
+    <div class="stack-col">
+        <section class="panel qr-panel">
+            <h3>QR label</h3>
+            <img src="{{ url_for('assets.qr_svg', asset_id=a.asset_id) }}" alt="QR code for {{ a.asset_tag }}" width="200" height="200">
+            <p class="hint">Scanning opens: <br>{{ target }}</p>
+            {% if not configured %}<p class="hint late">Set APP_BASE_URL in .env to your real website address before printing labels, so they keep working.</p>{% endif %}
+        </section>
+        <section class="panel">
+            <h3>Summary</h3>
+            <dl>
+                <dt>Status</dt><dd>{{ ASSET_STATUSES[a.status] }}</dd>
+                <dt>Open tickets</dt><dd>{{ open_count }}</dd>
+                <dt>Last 90 days</dt><dd>{{ recent }}</dd>
+                {% if a.notes %}<dt>Notes</dt><dd>{{ a.notes }}</dd>{% endif %}
+            </dl>
+        </section>
+    </div>
+</div>
+{% endblock %}

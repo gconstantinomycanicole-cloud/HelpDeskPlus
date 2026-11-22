@@ -1,19 +1,7 @@
 {% extends "app_base.html" %}
-{% from "_ticket_macros.html" import status_badge, priority_badge %}
+{% from "_ticket_macros.html" import status_badge, priority_badge, bars %}
 {% block title %}Reports{% endblock %}
 {% block page_title %}Reports{% endblock %}
-
-{% macro bars(items, total) %}
-<ul class="bars">
-    {% for label, n in items %}
-    <li>
-        <span class="bar-label">{{ label }}</span>
-        <span class="bar-track"><span class="bar-fill" style="width: {{ (100 * n / total)|round|int if total else 0 }}%"></span></span>
-        <span class="bar-num">{{ n }}</span>
-    </li>
-    {% else %}<li class="empty small">No data.</li>{% endfor %}
-</ul>
-{% endmacro %}
 
 {% block page %}
 {% set status_items = [] %}
@@ -23,14 +11,15 @@
 
 <div class="print-only report-head">
     <h2>HelpDesk+ Ticket Report</h2>
-    <p>Marikina Polytechnic College &middot; {{ start|string }} to {{ end|string }} &middot; Generated {{ generated }}</p>
+    <p>Marikina Polytechnic College &middot; {{ start|string }} to {{ end|string }} &middot; Generated {{ generated }} ({{ tz }})</p>
 </div>
 
 <div class="page-head no-print">
     <div class="greeting" style="margin:0"><h2>Ticket report</h2><p>Summary of tickets submitted in the chosen period.</p></div>
     <div class="actions">
         <a class="btn btn-ghost" href="{{ url_for('admin.reports_export', **{'from': start, 'to': end}) }}">Download CSV</a>
-        <button type="button" class="btn btn-primary" data-print>Print / Save as PDF</button>
+        <a class="btn btn-primary" href="{{ url_for('admin.reports_pdf', **{'from': start, 'to': end}) }}">Download PDF</a>
+        <button type="button" class="btn btn-ghost" data-print>Print</button>
     </div>
 </div>
 
@@ -53,6 +42,13 @@
     <div class="stat"><div class="num">{{ ('%.1f / 5' % r.avg_rating) if r.avg_rating else '-' }}</div><div class="lbl">Satisfaction ({{ r.rating_count }} rating{{ '' if r.rating_count == 1 else 's' }})</div></div>
 </section>
 
+<section class="stats" aria-label="Targets">
+    <div class="stat"><div class="num">{{ (r.response_pct ~ '%') if r.response_pct is not none else '-' }}</div><div class="lbl">Answered within the response target</div></div>
+    <div class="stat"><div class="num">{{ fmt_hours(r.avg_first_response) }}</div><div class="lbl">Average response time</div></div>
+    <div class="stat"><div class="num">{{ r.top_places[0][1] if r.top_places else 0 }}</div><div class="lbl">Tickets at the busiest place</div></div>
+    <div class="stat"><div class="num">{{ r.top_assets[0][1] if r.top_assets else 0 }}</div><div class="lbl">Tickets for the most reported equipment</div></div>
+</section>
+
 <div class="panels">
     <section class="panel"><h3>By status</h3>{{ bars(status_items, r.total) }}</section>
     <section class="panel"><h3>By priority</h3>{{ bars(priority_items, r.total) }}</section>
@@ -72,6 +68,15 @@
         {% else %}<p class="empty small">No tickets were assigned in this period.</p>{% endif %}
     </section>
 </div>
+
+<div class="panels" style="margin-top:16px">
+    <section class="panel"><h3>Problem locations</h3>{{ bars(r.top_places, r.total) }}</section>
+    <section class="panel"><h3>Equipment reported most</h3>{{ bars(r.top_assets, r.total) }}
+        <p class="hint">Equipment that keeps appearing here may need repair or replacement.</p></section>
+</div>
+{% if r.per_day %}
+<section class="panel" style="margin-top:16px"><h3>Tickets per day</h3>{{ bars(r.per_day, (r.per_day|map(attribute=1)|max) or 1) }}</section>
+{% endif %}
 
 <section class="panel" style="margin-top:16px">
     <h3>Latest tickets in this period</h3>

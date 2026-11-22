@@ -5,7 +5,8 @@
 {% block page %}
 <div class="page-head">
     <div class="greeting" style="margin:0"><h2>{{ heading }}</h2><p>{{ subtitle }}</p></div>
-    {% if scope == 'mine' %}<a class="btn btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>{% endif %}
+    {% if scope == 'mine' %}<a class="btn btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>
+    {% else %}<a class="btn btn-ghost" href="{{ url_for('tickets.log_ticket') }}">Log a ticket for someone</a>{% endif %}
 </div>
 
 <form class="filters" method="GET" action="{{ url_for(endpoint) }}">
@@ -51,13 +52,13 @@
         <tbody>
         {% for t in rows %}
             <tr>
-                <td><a href="{{ url_for('tickets.detail', ticket_id=t.ticket_id) }}"><strong>{{ t.ticket_number }}</strong></a><small>{{ t.title }}</small></td>
+                <td><a href="{{ url_for('tickets.detail', ticket_id=t.ticket_id) }}"><strong>{{ t.ticket_number }}</strong></a><small>{{ t.title }}{% if t.asset_tag %} &middot; {{ t.asset_tag }}{% endif %}</small></td>
                 <td>{{ t.category_name }}</td>
                 {% if scope != 'mine' %}<td>{{ t.requester_name }}</td>{% endif %}
                 <td>{{ priority_badge(t.priority) }}</td>
                 <td>{{ status_badge(t.status) }}</td>
                 {% if scope != 'assigned' %}<td>{{ t.staff_name or 'Not assigned' }}</td>{% endif %}
-                <td>{{ t.due_at|dday }}{% if t.is_overdue %}<small class="late">Overdue</small>{% endif %}</td>
+                <td>{{ t.due_at|dday }}{% if t.is_overdue %}<small class="late">Overdue</small>{% elif t.is_response_late %}<small class="late">Needs a response</small>{% endif %}</td>
                 {% if scope == 'queue' and nav_user.role == 'STAFF' %}
                 <td>
                     {% if t.status == 'OPEN' and not t.assigned_staff_id %}

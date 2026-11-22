@@ -4,17 +4,22 @@
 {% block title %}{{ t.ticket_number }}{% endblock %}
 {% block page_title %}Ticket {{ t.ticket_number }}{% endblock %}
 {% block page %}
+{% set holds = history|selectattr('new_status', 'equalto', 'ON HOLD')|list %}
 <div class="page-head">
     <div class="greeting" style="margin:0">
         <h2>{{ t.title }}</h2>
-        <p>{{ t.ticket_number }} &middot; {{ t.category_name }}</p>
+        <p>{{ t.ticket_number }} &middot; {{ t.category_name }}{% if t.asset_tag and is_team %} &middot; <a href="{{ url_for('assets.detail', asset_id=t.asset_id) }}">{{ t.asset_tag }}</a>{% elif t.asset_tag %} &middot; {{ t.asset_tag }}{% endif %}</p>
     </div>
     <div class="actions">{{ status_badge(t.status) }} {{ priority_badge(t.priority) }}
-        {% if t.is_overdue %}<span class="pill pr-urgent">Overdue</span>{% endif %}</div>
+        {% if t.is_overdue %}<span class="pill pr-urgent">Overdue</span>{% endif %}
+        {% if t.is_response_late %}<span class="pill pr-high">Needs a response</span>{% endif %}</div>
 </div>
 
 {% if can_confirm %}
 <div class="alert alert-info" role="status">The technician marked this ticket as resolved. Please confirm that it is solved, or re-open it if the problem continues.</div>
+{% endif %}
+{% if t.status == 'ON HOLD' and role == 'REQUESTER' %}
+<div class="alert alert-info" role="status"><strong>Waiting for you.</strong> {{ holds[-1].notes if holds else 'The technician needs more information.' }} Reply below and work will continue.</div>
 {% endif %}
 
 <div class="detail-grid">
@@ -29,6 +34,9 @@
             <h3>How it was resolved</h3>
             <p class="prewrap">{{ t.resolution_notes }}</p>
             {% if t.rating %}<p class="rating-line">Rated {{ t.rating }} / 5{% if t.feedback %}: &ldquo;{{ t.feedback }}&rdquo;{% endif %}</p>{% endif %}
+            {% if is_team and t.status in ('RESOLVED', 'CLOSED') %}
+            <a class="btn btn-sm btn-ghost" href="{{ url_for('kb.new_article', ticket=t.ticket_id) }}">Save as Help Center article</a>
+            {% endif %}
         </section>
         {% endif %}
 
@@ -54,7 +62,10 @@
             {% if can_comment %}
             <form method="POST" action="{{ url_for('tickets.add_comment', ticket_id=t.ticket_id) }}" novalidate data-form data-no-autofocus>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                {{ textarea_field('body', 'Add a message', placeholder='Write a message...', rows=3, minlen=1, maxlen=2000, fmt='sentenceml') }}
+                <div class="chips" aria-label="Suggested replies">
+                    {% for q in quick_replies %}<button type="button" class="chip" data-quick="{{ q }}" data-target="body">{{ q }}</button>{% endfor %}
+                </div>
+                {{ textarea_field('body', 'Add a message', placeholder='Write a message or tap a suggestion above...', rows=3, minlen=1, maxlen=2000, fmt='sentenceml') }}
                 {% if is_team %}<label class="check"><input type="checkbox" name="internal"> Internal note (the requester will not see it)</label>{% endif %}
                 <button type="submit" class="btn btn-primary btn-sm">Send message</button>
             </form>
@@ -73,7 +84,7 @@
                         {% endif %}
                     </div>
                     {% if h.notes %}<p class="prewrap">{{ h.notes }}</p>{% endif %}
-                    <small>{{ who.full_name if who else 'Unknown' }} &middot; {{ h.updated_at|dt }}</small>
+                    <small>{{ who.full_name if who else 'HelpDesk+ (automatic)' }} &middot; {{ h.updated_at|dt }}</small>
                 </li>
                 {% endfor %}
             </ol>
@@ -87,9 +98,11 @@
                 <dt>Requester</dt><dd>{{ t.requester_name }}{% if is_team %}<small>{{ t.requester_email }}</small>{% endif %}</dd>
                 <dt>Location</dt><dd>{{ t.location or '-' }}</dd>
                 <dt>Assigned to</dt><dd>{{ t.staff_name or 'Not assigned yet' }}</dd>
+                <dt>Received via</dt><dd>{{ SOURCES.get(t.source, 'Website') }}{% if t.created_by_name and t.created_by != t.requester_id %}<small>Logged by {{ t.created_by_name }}</small>{% endif %}</dd>
                 <dt>Submitted</dt><dd>{{ t.created_at|dt }}</dd>
-                <dt>Target date</dt><dd>{{ t.due_at|dt }}</dd>
-                {% if t.first_response_at %}<dt>First response</dt><dd>{{ t.first_response_at|dt }}</dd>{% endif %}
+                <dt>Respond by</dt><dd>{{ t.response_due_at|dt }}</dd>
+                {% if t.first_response_at %}<dt>First response</dt><dd>{{ t.first_response_at|dt }}{% if answered_in %}<small>Answered in {{ answered_in }}</small>{% endif %}</dd>{% endif %}
+                <dt>Resolve by</dt><dd>{{ t.due_at|dt }}</dd>
                 {% if t.resolved_at %}<dt>Resolved</dt><dd>{{ t.resolved_at|dt }}</dd>{% endif %}
                 {% if t.closed_at %}<dt>Closed</dt><dd>{{ t.closed_at|dt }}</dd>{% endif %}
             </dl>
@@ -131,7 +144,7 @@
                     <label for="status">Status</label>
                     <select id="status" name="status">
                         <option value="">Keep as {{ STATUS_LABELS[t.status] }}</option>
-                        {% for s in status_options %}<option value="{{ s }}">{{ STATUS_LABELS[s] }}</option>{% endfor %}
+                        {% for s in status_options %}<option value="{{ s }}">{{ STATUS_LABELS[s] }}{{ ' (waiting for requester)' if s == 'ON HOLD' }}</option>{% endfor %}
                     </select>
                 </div>
                 <div class="field">
@@ -142,7 +155,11 @@
                 </div>
                 <div class="field">
                     <label for="notes">Notes</label>
-                    <textarea id="notes" name="notes" rows="4" maxlength="2000" placeholder="What did you do? Required when marking as Resolved."></textarea>
+                    <div class="chips" aria-label="Suggested notes">
+                        {% for q in quick_notes %}<button type="button" class="chip" data-quick="{{ q }}" data-target="notes">{{ q }}</button>{% endfor %}
+                    </div>
+                    <textarea id="notes" name="notes" rows="4" maxlength="2000" data-format="sentenceml"
+                              placeholder="What did you do? Required for Resolved and On Hold."></textarea>
                 </div>
                 <button type="submit" class="btn btn-primary btn-sm">Save update</button>
             </form>
@@ -164,7 +181,7 @@
                 </div>
                 <div class="field">
                     <label for="feedback">Comments (optional)</label>
-                    <textarea id="feedback" name="feedback" rows="3" maxlength="500"></textarea>
+                    <textarea id="feedback" name="feedback" rows="3" maxlength="500" data-format="sentenceml"></textarea>
                 </div>
                 <button type="submit" class="btn btn-ok btn-sm">Yes, it is solved. Close ticket</button>
             </form>
@@ -175,7 +192,7 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="field">
                     <label for="reason">What is still wrong?</label>
-                    <textarea id="reason" name="reason" rows="3" maxlength="2000" required></textarea>
+                    <textarea id="reason" name="reason" rows="3" maxlength="2000" data-format="sentenceml" required></textarea>
                 </div>
                 <button type="submit" class="btn btn-line-danger btn-sm">Re-open ticket</button>
             </form>

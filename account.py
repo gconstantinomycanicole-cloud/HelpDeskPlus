@@ -1,5 +1,6 @@
 """Account pages: profile, change password (confirmed by email), notifications."""
 import re
+import threading
 
 from flask import (
     Blueprint, current_app, flash, g, redirect, render_template, request,
@@ -88,7 +89,7 @@ def profile():
     return render_template(
         "profile.html", profile=me, errors=errors, values=values, is_student=is_student,
         needs_department=needs_department, year_levels=YEAR_LEVELS,
-        masked_email=mask_email(me.get("email")),
+        masked_email=mask_email(me.get("email")), role=role_of(me),
     )
 
 
@@ -226,3 +227,88 @@ def open_notification(notification_id):
     if rows[0].get("ticket_id"):
         return redirect(url_for("tickets.detail", ticket_id=rows[0]["ticket_id"]))
     return redirect(url_for("account.notifications"))
+
+
+# ------------------------------------------------------------------ #
+#  IT staff: on duty / away (away = no automatic assignments)        #
+# ------------------------------------------------------------------ #
+@bp.route("/account/availability", methods=["POST"])
+@role_required(ROLE_STAFF)
+@guarded
+def availability():
+    now_available = not bool(g.profile.get("is_available", True))
+    db().table("users").update({"is_available": now_available}).eq("user_id", g.profile["user_id"]).execute()
+    flash("You are on duty. New tickets can be assigned to you." if now_available else
+          "You are away. New tickets will not be assigned to you automatically.", "success")
+    return redirect(safe_next(request.form.get("next"), url_for("dashboard")))
+
+
+# ------------------------------------------------------------------ #
+#  Delete my account (Data Privacy Act: right to erasure)            #
+# ------------------------------------------------------------------ #
+@bp.route("/account/delete", methods=["POST"])
+@login_required
+@guarded
+def delete_account():
+    """Personal details are erased. Ticket records stay (without the person's name)
+    so the school keeps its service history."""
+    me = g.profile
+    uid = me["user_id"]
+    role = role_of(me)
+    back = redirect(url_for("account.profile"))
+
+    if role == ROLE_ADMIN:
+        flash("Administrator accounts must be removed by another administrator.", "error")
+        return back
+    if request.form.get("confirm_text", "").strip().upper() != "DELETE":
+        flash("Type DELETE in the box to confirm.", "error")
+        return back
+    key = f"delacct:{uid}"
+    if rate_blocked(key, 5, 600):
+        flash("Too many attempts. Please wait a few minutes.", "error")
+        return back
+    try:
+        get_supabase().auth.sign_in_with_password(
+            {"email": me["email"], "password": request.form.get("current_password", "")})
+    except Exception:
+        rate_hit(key)
+        flash("That password is not correct.", "error")
+        return back
+
+    column = "requester_id" if role == ROLE_REQUESTER else "assigned_staff_id"
+    blocking = (
+        db().table("tickets").select("ticket_id").eq(column, uid)
+        .in_("status", list(ACTIVE_STATUSES)).limit(1).execute()
+    ).data or []
+    if blocking:
+        flash("You still have unfinished tickets. Close or resolve them first, then delete your account.", "error")
+        return back
+
+    old_email, old_name = me["email"], me.get("full_name") or "there"
+    short = uid.replace("-", "")[:8]
+    get_admin_client().auth.admin.update_user_by_id(uid, {
+        "email": f"deleted-{short}@deleted.invalid",
+        "password": secrets.token_urlsafe(40),
+        "ban_duration": "876000h",
+    })
+    db().table("users").update({
+        "full_name": "Deleted User", "first_name": None, "middle_initial": None, "surname": None,
+        "username": f"deleted_{short}", "email": f"deleted-{short}@deleted.invalid",
+        "phone": None, "id_number": None, "department": None, "year_level": None,
+        "status": STATUS_DELETED, "deleted_at": now_iso(), "is_available": False,
+    }).eq("user_id", uid).execute()
+    for table, col in (("security_answers", "user_id"), ("password_reset_tokens", "user_id"),
+                       ("notifications", "user_id"), ("staff_skills", "staff_id")):
+        try:
+            db().table(table).delete().eq(col, uid).execute()
+        except Exception:
+            current_app.logger.exception("Could not clean %s", table)
+    audit(uid, "ACCOUNT_DELETED", "user", uid)
+    threading.Thread(target=mailer.send_notice, args=(
+        old_email, "Your HelpDesk+ account was deleted", "Account deleted", old_name,
+        "Your HelpDesk+ account and personal details were deleted as you asked. Ticket records are "
+        "kept without your name so the school keeps its service history.", "", current_app.debug),
+        daemon=True).start()
+    session.clear()
+    flash("Your account was deleted. Goodbye, and thank you for using HelpDesk+.", "success")
+    return redirect(url_for("home"))

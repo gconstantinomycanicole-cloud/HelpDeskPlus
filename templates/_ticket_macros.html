@@ -11,3 +11,15 @@
 </nav>
 {% endif %}
 {% endmacro %}
+
+{% macro bars(items, total) %}
+<ul class="bars">
+    {% for label, n in items %}
+    <li>
+        <span class="bar-label">{{ label }}</span>
+        <span class="bar-track"><span class="bar-fill" style="width: {{ (100 * n / total)|round|int if total else 0 }}%"></span></span>
+        <span class="bar-num">{{ n }}</span>
+    </li>
+    {% else %}<li class="empty small">No data.</li>{% endfor %}
+</ul>
+{% endmacro %}

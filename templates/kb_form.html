@@ -1,0 +1,22 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import field, select_field, textarea_field %}
+{% block title %}{{ 'Edit article' if editing else 'Write an article' }}{% endblock %}
+{% block page_title %}Help Center{% endblock %}
+{% block page %}
+<section class="panel form-panel-wide">
+    <h3>{{ 'Edit article' if editing else 'Write an article' }}</h3>
+    <p class="lead">Explain the fix in simple steps that anyone can follow. No personal details.</p>
+    {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+    <form method="POST" novalidate data-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {{ field('title', 'Title', value=values.title, error=errors.title, placeholder='e.g. How to reconnect to the school Wi-Fi', validate='text', minlen=5, maxlength=150, fmt='sentence') }}
+        {{ select_field('category_id', 'Category (optional)', cats, selected=values.category_id, error=errors.category_id, rule='', placeholder='General') }}
+        {{ textarea_field('body', 'Article', value=values.body, error=errors.body, placeholder='Step 1...\nStep 2...', minlen=10, maxlen=8000, rows=12, fmt='sentenceml') }}
+        <label class="check"><input type="checkbox" name="is_published" {{ 'checked' if values.is_published }}> Publish (everyone can read it)</label>
+        <div class="btn-row">
+            <button type="submit" class="btn btn-primary">Save Article</button>
+            <a class="btn btn-ghost" href="{{ url_for('kb.index') }}">Cancel</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import select_field %}
+{% block title %}Log a Ticket{% endblock %}
+{% block page_title %}Log a Ticket{% endblock %}
+{% block page %}
+<section class="panel form-panel-wide">
+    <h3>Log a ticket for someone</h3>
+    <p class="lead">Use this when a person walks in, phones, or cannot use the website. They get the same updates as everyone else.</p>
+
+    {% if not requester %}
+        <form class="filters" method="GET" action="{{ url_for('tickets.log_ticket') }}">
+            <input type="search" name="q" value="{{ q }}" placeholder="Search name, username, email or ID number" aria-label="Find the person" autofocus>
+            <button type="submit" class="btn btn-primary btn-sm">Search</button>
+        </form>
+        {% if results %}
+        <ul class="pick-list">
+            {% for u in results %}
+            <li>
+                <div><strong>{{ u.full_name }}</strong><small>@{{ u.username }} &middot; {{ u.id_number or 'No ID' }} &middot; {{ u.department or '' }}</small></div>
+                <a class="btn btn-sm btn-primary" href="{{ url_for('tickets.log_ticket', **{'for': u.user_id}) }}">Select</a>
+            </li>
+            {% endfor %}
+        </ul>
+        {% elif q %}
+            <p class="empty small">No active requester matches &ldquo;{{ q }}&rdquo;.</p>
+        {% endif %}
+    {% else %}
+        <div class="alert alert-info">Logging a ticket for <strong>{{ requester.full_name }}</strong> (@{{ requester.username }}).
+            <a href="{{ url_for('tickets.log_ticket') }}">Choose someone else</a></div>
+        {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+        <form method="POST" action="{{ url_for('tickets.log_ticket', **{'for': requester.user_id}) }}" novalidate data-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ select_field('source', 'How was it received?', sources, selected=values.source, error=errors.source,
+                            rule='selectreq', placeholder='Select how it was received') }}
+            {% include "_ticket_form.html" %}
+            <div class="btn-row">
+                <button type="submit" class="btn btn-primary">Log Ticket</button>
+                <button type="button" class="btn btn-ghost" data-clear>Clear</button>
+            </div>
+        </form>
+    {% endif %}
+</section>
+{% endblock %}

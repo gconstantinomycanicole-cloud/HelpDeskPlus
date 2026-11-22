@@ -1,0 +1,40 @@
+{% extends "page_public.html" %}
+{% block title %}How HelpDesk+ works{% endblock %}
+{% block doc %}
+<h1>How HelpDesk+ works</h1>
+<p class="muted">From a broken projector to a closed ticket, in plain steps.</p>
+
+<h2>The life of a ticket</h2>
+<ol class="life">
+    <li><strong>Open</strong><span>You report the problem. The ticket gets a number such as HD-2026-00001. If a QR label is on the equipment, scan it to fill in the details.</span></li>
+    <li><strong>Assigned</strong><span>The system gives it to the available technician who handles that kind of problem and has the fewest open tickets. IT staff can also accept tickets from the queue.</span></li>
+    <li><strong>In progress</strong><span>The technician works on it and may message you.</span></li>
+    <li><strong>On hold</strong><span>The technician needs something from you. The clock stops while they wait. When you reply, work continues.</span></li>
+    <li><strong>Resolved</strong><span>The technician explains the fix. You confirm it works, or re-open it.</span></li>
+    <li><strong>Closed</strong><span>Confirmed. You can rate the service. The record stays for reports.</span></li>
+</ol>
+
+<h2>Response and resolve targets</h2>
+<p>Every ticket has two targets that depend on its priority: a time to give the <em>first response</em> and a time to <em>resolve</em> it. Tickets that miss a target are flagged so the team and administrators can act.</p>
+
+<h2>For requesters</h2>
+<ul>
+    <li>Check the Help Center first. The answer to a common problem may take a minute.</li>
+    <li>Choose the right priority. Urgent is for problems that affect many people or a critical service.</li>
+    <li>Watch the bell icon and your email for updates.</li>
+</ul>
+
+<h2>For IT staff</h2>
+<ul>
+    <li>Switch to <em>Away</em> when you are not available, so new tickets go to someone else.</li>
+    <li>Use internal notes for technician-only information. Use messages to talk to the requester.</li>
+    <li>Log tickets for people who walk in or phone. Save good fixes as Help Center articles.</li>
+</ul>
+
+<h2>For administrators</h2>
+<ul>
+    <li>Approve accounts, manage staff skills, categories, equipment and announcements.</li>
+    <li>Use Reports for response and resolve performance, hot spots and satisfaction. Download PDF or CSV.</li>
+    <li>System Health shows whether the database and email are set up correctly.</li>
+</ul>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import field, select_field, textarea_field %}
+{% block title %}Announcements{% endblock %}
+{% block page_title %}Announcements{% endblock %}
+{% block page %}
+{% set kinds = {'INFO': 'Information', 'WARNING': 'Warning (planned maintenance)', 'OUTAGE': 'Outage (something is down)'} %}
+<div class="greeting"><h2>Campus announcements</h2><p>A banner at the top of every page for everyone who is signed in. Use it for outages and planned maintenance, so fewer people open tickets for the same thing.</p></div>
+
+<div class="panels">
+<section class="panel">
+    <h3>Post an announcement</h3>
+    {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+    <form method="POST" novalidate data-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {{ field('title', 'Title', value=values.title, error=errors.title, placeholder='e.g. Wi-Fi maintenance on Saturday', validate='text', minlen=3, maxlength=120, fmt='sentence') }}
+        {{ textarea_field('message', 'Message', value=values.message, error=errors.message, placeholder='What is happening, who is affected, and until when?', minlen=3, maxlen=1000, rows=3, fmt='sentenceml') }}
+        {{ select_field('severity', 'Type', kinds, selected=values.severity, error=errors.severity, rule='selectreq', placeholder='Choose a type') }}
+        {{ field('until', 'Show until (optional)', type='date', value=values.until, error=errors.until, validate='', hint='Leave empty to keep it until you turn it off.') }}
+        <button type="submit" class="btn btn-primary">Post announcement</button>
+    </form>
+</section>
+
+<section class="panel">
+    <h3>Posted announcements</h3>
+    {% if rows %}
+    <ul class="ann-list">
+        {% for a in rows %}
+        <li class="{{ '' if a.is_active else 'off' }}">
+            <div><span class="pill {{ {'INFO': 'pr-normal', 'WARNING': 'pr-high', 'OUTAGE': 'pr-urgent'}[a.severity] }}">{{ a.severity|capitalize }}</span>
+                <strong>{{ a.title }}</strong><small>{{ a.message }}</small>
+                <small>{{ a.created_at|dt }}{% if a.ends_at %} &middot; until {{ a.ends_at|dday }}{% endif %}</small></div>
+            <div class="actions">
+                <form method="POST" action="{{ url_for('admin.announcement_toggle', announcement_id=a.announcement_id) }}" class="inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-sm btn-ghost">{{ 'Turn off' if a.is_active else 'Turn on' }}</button></form>
+                <form method="POST" action="{{ url_for('admin.announcement_delete', announcement_id=a.announcement_id) }}" class="inline-form"
+                      data-confirm="Delete this announcement?" data-confirm-label="Delete" data-confirm-title="Delete announcement?" data-confirm-danger>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-sm btn-line-danger">Delete</button></form>
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}<p class="empty small">No announcements yet.</p>{% endif %}
+</section>
+</div>
+{% endblock %}

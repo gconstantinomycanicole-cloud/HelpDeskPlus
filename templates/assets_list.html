@@ -1,0 +1,50 @@
+{% extends "app_base.html" %}
+{% from "_ticket_macros.html" import pager %}
+{% block title %}Equipment{% endblock %}
+{% block page_title %}Equipment{% endblock %}
+{% block page %}
+<div class="page-head">
+    <div class="greeting" style="margin:0"><h2>Campus equipment</h2><p>Every item gets a QR label. Anyone can scan it to report a problem in seconds, and you see each item's history.</p></div>
+    <div class="actions">
+        {% if nav_user.role == 'ADMIN' %}<a class="btn btn-ghost" href="{{ url_for('assets.bulk_import') }}">Add many</a>{% endif %}
+        <a class="btn btn-primary" href="{{ url_for('assets.new') }}">Add equipment</a>
+    </div>
+</div>
+
+<form class="filters" method="GET" action="{{ url_for('assets.index') }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search tag, name or location" aria-label="Search equipment">
+    <select name="status" aria-label="Status">
+        <option value="">All statuses</option>
+        {% for k, v in ASSET_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary btn-sm">Search</button>
+</form>
+
+<form method="GET" action="{{ url_for('assets.labels') }}" target="_blank">
+    <div class="table-wrap">
+    {% if rows %}
+        <table class="table">
+            <thead><tr><th><span class="sr-only">Select</span></th><th>Tag</th><th>Name</th><th>Type</th><th>Location</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for a in rows %}
+                <tr>
+                    <td><input type="checkbox" name="id" value="{{ a.asset_id }}" aria-label="Select {{ a.asset_tag }}"></td>
+                    <td><a href="{{ url_for('assets.detail', asset_id=a.asset_id) }}"><strong>{{ a.asset_tag }}</strong></a></td>
+                    <td>{{ a.name }}</td><td>{{ a.asset_type }}</td><td>{{ a.location or '-' }}</td>
+                    <td><span class="pill {{ {'ACTIVE': 'st-resolved', 'IN_REPAIR': 'st-assigned', 'RETIRED': 'st-closed'}[a.status] }}">{{ ASSET_STATUSES[a.status] }}</span></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% else %}<p class="empty">No equipment yet. Add your first item, or add many at once.</p>{% endif %}
+    </div>
+    {% if rows %}
+    <div class="actions" style="margin-top:12px">
+        <button type="submit" class="btn btn-ghost btn-sm">Print QR labels for the selected</button>
+        <a class="btn btn-ghost btn-sm" target="_blank" href="{{ url_for('assets.labels', status=status or None) }}">Print labels for all {{ 'listed' if status else '' }} equipment</a>
+        <span class="result-count">{{ total }} item{{ '' if total == 1 else 's' }}</span>
+    </div>
+    {% endif %}
+</form>
+{{ pager('assets.index', page, pages, args) }}
+{% endblock %}

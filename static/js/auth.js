@@ -49,6 +49,7 @@
       v.replace(/[^A-Za-z0-9 &.,'()/-]/g, '').replace(/\s{2,}/g, ' ').replace(/^[^A-Za-z0-9]+/, '')
     ),
     id: (v) => v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20),
+    tag: (v) => v.toUpperCase().replace(/[^A-Z0-9._/-]/g, '').slice(0, 40),
     // ticket title / location / names of things: first letter is a capital
     sentence: (v) => {
       const t = v.replace(/^\s+/, '').replace(/\s{2,}/g, ' ');
@@ -149,6 +150,9 @@
       return /^[A-Za-z0-9][A-Za-z0-9 &.,'()\/-]{1,79}$/.test(v) ? '' : 'Use letters, numbers and basic punctuation (2-80 characters).';
     },
     yearlevel: (v) => (v ? '' : 'Select your year level.'),
+    tag: (v) => (/^[A-Za-z0-9][A-Za-z0-9._/-]{1,39}$/.test(v.trim()) ? '' : 'Use 2-40 characters: letters, numbers and - . / only.'),
+    outage: (v) => (/^\d+$/.test(v.trim()) && +v >= 2 && +v <= 50 ? '' : 'Enter a number from 2 to 50.'),
+    deletetext: (v) => (v.trim().toUpperCase() === 'DELETE' ? '' : 'Type the word DELETE to confirm.'),
     selectreq: (v, el) => (v ? '' : `Please select a ${labelOf(el)}.`),
     text: (v, el) => {
       const t = v.trim();
@@ -280,9 +284,17 @@
 
     form.addEventListener('submit', (e) => {
       let first = null;
+      const consent = form.querySelector('input[data-consent]');
+      if (consent) {
+        const box = document.getElementById('consent-error');
+        if (!consent.checked) {
+          if (box) box.textContent = 'Please read and accept the Privacy Notice to create an account.';
+          first = consent;
+        } else if (box) { box.textContent = ''; }
+      }
       fields.forEach((el) => { if (!validate(el) && !first) first = el; });
       if (first) { e.preventDefault(); first.focus(); return; }
-      if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = 'Please wait...'; }
+      if (submit && !(form.hasAttribute('data-confirm') && form.dataset.confirmed !== '1')) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = 'Please wait...'; }
     });
 
     /* Clear button */
@@ -357,13 +369,57 @@
     s.addEventListener('change', () => syncQuestions(s.closest('form')));
   });
 
-  /* ---------- Confirm dialogs and print buttons ---------- */
+  /* ---------- Styled confirmation dialog (logout, delete, ...) ---------- */
+  const dialog = document.getElementById('confirm-dialog');
+  const ask = (opts) => new Promise((resolve) => {
+    if (!dialog || typeof dialog.showModal !== 'function') { resolve(window.confirm(opts.message)); return; }
+    const ok = dialog.querySelector('#confirm-ok');
+    const cancel = dialog.querySelector('#confirm-cancel');
+    dialog.querySelector('#confirm-title').textContent = opts.title || 'Please confirm';
+    dialog.querySelector('#confirm-message').textContent = opts.message;
+    ok.textContent = opts.label || 'Confirm';
+    ok.className = 'btn ' + (opts.danger ? 'btn-danger-solid' : 'btn-primary');
+    const finish = (value) => {
+      ok.removeEventListener('click', onOk);
+      cancel.removeEventListener('click', onCancel);
+      dialog.removeEventListener('cancel', onCancel);
+      if (dialog.open) dialog.close();
+      resolve(value);
+    };
+    const onOk = () => finish(true);
+    const onCancel = (e) => { if (e && e.preventDefault) e.preventDefault(); finish(false); };
+    ok.addEventListener('click', onOk);
+    cancel.addEventListener('click', onCancel);
+    dialog.addEventListener('cancel', onCancel);
+    dialog.showModal();
+    cancel.focus();
+  });
   document.querySelectorAll('form[data-confirm]').forEach((form) => {
     form.addEventListener('submit', (e) => {
-      if (!window.confirm(form.dataset.confirm)) e.preventDefault();
+      if (e.defaultPrevented || form.dataset.confirmed === '1') return;
+      e.preventDefault();
+      ask({
+        message: form.dataset.confirm, label: form.dataset.confirmLabel,
+        title: form.dataset.confirmTitle, danger: form.hasAttribute('data-confirm-danger'),
+      }).then((yes) => { if (yes) { form.dataset.confirmed = '1'; form.requestSubmit(); } });
     });
   });
+
+  /* ---------- Print buttons ---------- */
   document.querySelectorAll('[data-print]').forEach((btn) => {
     btn.addEventListener('click', () => window.print());
+  });
+
+  /* ---------- Suggested replies: tap a chip to fill the message box ---------- */
+  document.querySelectorAll('.chip[data-quick]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const box = document.getElementById(chip.dataset.target);
+      if (!box) return;
+      const text = chip.dataset.quick;
+      const current = box.value.replace(/\s+$/, '');
+      box.value = current ? `${current} ${text}` : text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.focus();
+    });
   });
 })();

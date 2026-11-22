@@ -1,4 +1,5 @@
 Flask>=3.0
 python-dotenv>=1.0
 supabase>=2.5
-gunicorn
+reportlab>=4.0
+tzdata>=2024.1

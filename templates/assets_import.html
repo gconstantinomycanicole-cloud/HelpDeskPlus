@@ -1,0 +1,22 @@
+{% extends "app_base.html" %}
+{% block title %}Add many{% endblock %}
+{% block page_title %}Equipment{% endblock %}
+{% block page %}
+<section class="panel form-panel-wide">
+    <h3>Add many pieces of equipment</h3>
+    <p class="lead">Paste one item per line: <code>TAG, Name, Type, Location</code>. Type and location are optional. Types: {{ ASSET_TYPES_LIST|join(', ') }}.</p>
+    {% if report %}
+    <div class="alert {{ 'alert-success' if report.added else 'alert-error' }}">{{ report.added }} added.{% if report.problems %} Some lines were skipped:{% endif %}
+        {% if report.problems %}<ul>{% for p in report.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% if report.more %}<p>...and {{ report.more }} more.</p>{% endif %}{% endif %}</div>
+    {% endif %}
+    <form method="POST" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="field {{ 'has-error' if errors.lines }}">
+            <label for="lines">Equipment list</label>
+            <textarea id="lines" name="lines" rows="10" placeholder="PC-LAB1-01, Lab 1 desktop, Computer, Computer Lab 1&#10;PRN-REG-01, Registrar printer, Printer, Registrar's Office">{{ text }}</textarea>
+            <p class="error-text" role="alert">{{ errors.lines }}</p>
+        </div>
+        <div class="btn-row"><button type="submit" class="btn btn-primary">Add equipment</button><a class="btn btn-ghost" href="{{ url_for('assets.index') }}">Back</a></div>
+    </form>
+</section>
+{% endblock %}

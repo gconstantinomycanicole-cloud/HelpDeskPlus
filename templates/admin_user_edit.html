@@ -30,6 +30,15 @@
                 {{ select_field('role', 'Role', role_options, selected=values.role, error=errors.role,
                                 rule='selectreq', placeholder='Select a role') }}
             {% endif %}
+            {% if values.role == 'STAFF' %}
+            <div class="form-section"><h3>What this technician handles</h3>
+                <p>Used by automatic assignment. Tick the kinds of problems this person can solve. If nothing is ticked, they can get any ticket.</p></div>
+            <div class="skill-grid">
+                {% for c in all_categories %}
+                <label class="check"><input type="checkbox" name="skills" value="{{ c.category_id }}" {{ 'checked' if c.category_id in skills }}> {{ c.category_name }}</label>
+                {% endfor %}
+            </div>
+            {% endif %}
             <div class="btn-row">
                 <button type="submit" class="btn btn-primary">Save Changes</button>
                 <a class="btn btn-ghost" href="{{ url_for('admin.users') }}">Back</a>

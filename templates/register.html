@@ -72,6 +72,13 @@
                  placeholder='Your answer', validate='answer', fmt='answer', maxlength=60) }}
     {% endfor %}
 
+    <label class="check big {{ 'consent-error' if errors.consent }}">
+        <input type="checkbox" name="consent" id="consent" data-consent {{ 'checked' if values.consent }}>
+        <span>I have read and agree to the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Notice</a>.
+            <small>We use your details only to run your account and IT support.</small></span>
+    </label>
+    <p class="error-text" id="consent-error" role="alert">{{ errors.consent }}</p>
+
     <div class="btn-row">
         <button type="submit" class="btn btn-primary">Create Account</button>
         <button type="button" class="btn btn-ghost" data-clear>Clear</button>

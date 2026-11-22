@@ -1,0 +1,33 @@
+{% from "_macros.html" import field, select_field, textarea_field %}
+<div data-ticket-form data-suggest-url="{{ url_for('kb.suggest') }}" data-similar-url="{{ url_for('tickets.similar') }}">
+    {{ field('title', 'Ticket Title', value=values.title, error=errors.title,
+             placeholder='e.g. Projector in Room 301 does not turn on', validate='text',
+             fmt='sentence', maxlength=120, minlen=5, hint='A short summary of the problem.') }}
+
+    <div id="kb-suggest" class="suggest" hidden>
+        <strong>Maybe this helps right now:</strong>
+        <ul id="kb-suggest-list"></ul>
+    </div>
+
+    <div class="form-grid">
+        {{ select_field('category_id', 'Category', category_map, selected=values.category_id,
+                        error=errors.category_id, rule='selectreq', placeholder='Select a category') }}
+        {{ select_field('priority', 'Priority', priority_options, selected=values.priority or 'NORMAL',
+                        error=errors.priority, rule='selectreq', placeholder='Select a priority') }}
+    </div>
+
+    <div class="form-grid">
+        {{ field('location', 'Location of the Problem', value=values.location, error=errors.location,
+                 placeholder='e.g. Room 301, ELX Building', validate='text', fmt='sentence',
+                 maxlength=120, minlen=2, hint='Building, room or office where the problem is.') }}
+        {{ field('asset_tag', 'Equipment Tag (optional)', value=values.asset_tag, error=errors.asset_tag,
+                 placeholder='e.g. PC-LAB1-05', validate='', fmt='tag', maxlength=40,
+                 hint='Printed on the QR label stuck on the equipment.') }}
+    </div>
+
+    <div id="similar-note" class="alert alert-info" role="status" hidden></div>
+
+    {{ textarea_field('description', 'Description', value=values.description, error=errors.description,
+                      placeholder='What happened? When did it start? What have you already tried?',
+                      validate='text', minlen=10, maxlen=4000, rows=7, fmt='sentenceml') }}
+</div>

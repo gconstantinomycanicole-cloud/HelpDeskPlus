@@ -19,6 +19,15 @@
 </head>
 <body class="{% block body_class %}{% endblock %}">
     {% block body %}{% endblock %}
+
+    <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+        <h2 id="confirm-title">Please confirm</h2>
+        <p id="confirm-message"></p>
+        <div class="dialog-actions">
+            <button type="button" class="btn btn-ghost" id="confirm-cancel">Cancel</button>
+            <button type="button" class="btn btn-primary" id="confirm-ok">Confirm</button>
+        </div>
+    </dialog>
     <script src="{{ url_for('static', filename='js/theme.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/auth.js') }}" defer></script>
 </body>

@@ -14,11 +14,31 @@ import html
 import logging
 import os
 import smtplib
+import socket
 import ssl
 from email.message import EmailMessage
 from email.utils import formataddr
 
 log = logging.getLogger(__name__)
+
+_last_error = {"text": ""}
+
+
+def last_error():
+    """Plain-language reason the most recent email failed ('' when it worked)."""
+    return _last_error["text"]
+
+
+def _explain(exc):
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return ("The mail server refused the login. For Gmail use an App Password (16 letters, no spaces) "
+                "and put the same Gmail address in SMTP_USER. Your normal Gmail password will not work.")
+    if isinstance(exc, (smtplib.SMTPSenderRefused, smtplib.SMTPRecipientsRefused)):
+        return "The mail server refused the sender or the recipient address. Check SMTP_FROM and the user's email."
+    if isinstance(exc, (socket.gaierror, ConnectionRefusedError, TimeoutError, socket.timeout, ssl.SSLError)):
+        return ("Could not connect to the mail server. Check SMTP_HOST and SMTP_PORT (Gmail: smtp.gmail.com and 587) "
+                "and that your Wi-Fi or school network does not block email ports.")
+    return f"{type(exc).__name__}: {str(exc)[:160]}"
 
 NAVY = "#0c2456"
 GOLD = "#f2b705"
@@ -71,8 +91,10 @@ def send_email(to, subject, text, html_body, allow_console=False):
                 s.ehlo()
                 s.login(user, password)
                 s.send_message(msg)
+        _last_error["text"] = ""
         return "sent"
-    except Exception:
+    except Exception as exc:
+        _last_error["text"] = _explain(exc)
         log.exception("Could not send email to %s", to)
         return "failed"
 

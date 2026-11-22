@@ -1,0 +1,27 @@
+2026-11-22 14:39:15,117 ERROR Login failed
+Traceback (most recent call last):
+  File "C:\Users\myca\OneDrive\Desktop\HelpDeskPlus\.venv\Lib\site-packages\supabase_auth\_sync\gotrue_base_api.py", line 73, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\myca\OneDrive\Desktop\HelpDeskPlus\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Client error '400 Bad Request' for url 'https://nfzkguotkaobajjfoglv.supabase.co/auth/v1/token?grant_type=password'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/400
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\myca\OneDrive\Desktop\HelpDeskPlus\app.py", line 397, in login
+    result = get_supabase().auth.sign_in_with_password(
+        {"email": email, "password": password}
+    )
+  File "C:\Users\myca\OneDrive\Desktop\HelpDeskPlus\.venv\Lib\site-packages\supabase_auth\_sync\gotrue_client.py", line 309, in sign_in_with_password
+    response = self._request(
+        "POST",
+    ...<9 lines>...
+        query=QueryParams(grant_type="password"),
+    )
+  File "C:\Users\myca\OneDrive\Desktop\HelpDeskPlus\.venv\Lib\site-packages\supabase_auth\_sync\gotrue_base_api.py", line 76, in _request
+    raise handle_exception(e)  # noqa
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+supabase_auth.errors.AuthApiError: Invalid login credentials

@@ -1,0 +1,28 @@
+{% extends "app_base.html" %}
+{% from "_macros.html" import field, select_field, textarea_field %}
+{% block title %}{{ 'Edit equipment' if editing else 'Add equipment' }}{% endblock %}
+{% block page_title %}Equipment{% endblock %}
+{% block page %}
+{% set type_options = {} %}{% for t in ASSET_TYPES_LIST %}{% if type_options.update({t: t}) %}{% endif %}{% endfor %}
+<section class="panel form-panel-wide">
+    <h3>{{ 'Edit equipment' if editing else 'Add equipment' }}</h3>
+    {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+    <form method="POST" novalidate data-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid">
+            {{ field('asset_tag', 'Asset Tag', value=values.asset_tag, error=errors.asset_tag, placeholder='e.g. PC-LAB1-05', validate='tag', fmt='tag', maxlength=40, hint='Unique. It is printed on the QR label.') }}
+            {{ field('name', 'Name', value=values.name, error=errors.name, placeholder='e.g. Lab 1 desktop computer', validate='text', minlen=2, maxlength=80, fmt='sentence') }}
+        </div>
+        <div class="form-grid">
+            {{ select_field('asset_type', 'Type', type_options, selected=values.asset_type, error=errors.asset_type, rule='selectreq', placeholder='Select a type') }}
+            {{ select_field('status', 'Status', ASSET_STATUSES, selected=values.status, error=errors.status, rule='selectreq', placeholder='Select a status') }}
+        </div>
+        {{ field('location', 'Location', value=values.location, error=errors.location, placeholder='e.g. Computer Lab 1, ELX Building', validate='', maxlength=80, fmt='sentence') }}
+        {{ textarea_field('notes', 'Notes (optional)', value=values.notes, error=errors.notes, validate='', minlen=0, maxlen=300, rows=3, fmt='sentenceml') }}
+        <div class="btn-row">
+            <button type="submit" class="btn btn-primary">Save Equipment</button>
+            <a class="btn btn-ghost" href="{{ url_for('assets.index') }}">Cancel</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

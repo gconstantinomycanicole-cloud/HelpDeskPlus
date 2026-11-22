@@ -17,10 +17,16 @@ from dotenv import load_dotenv
 from flask import (
     abort, current_app, flash, g, redirect, request, session, url_for
 )
+from werkzeug.exceptions import HTTPException
 from supabase import create_client
 from werkzeug.security import generate_password_hash, check_password_hash
 
 import mailer
+
+try:                                   # Python 3.9+. On Windows also: pip install tzdata
+    from zoneinfo import ZoneInfo
+except ImportError:                    # pragma: no cover
+    ZoneInfo = None
 
 load_dotenv()
 
@@ -38,10 +44,12 @@ ROLE_ADMIN, ROLE_STAFF, ROLE_REQUESTER = "ADMIN", "STAFF", "REQUESTER"
 STATUS_PENDING, STATUS_ACTIVE = "PENDING", "ACTIVE"
 
 STATUS_REJECTED, STATUS_DISABLED = "REJECTED", "DISABLED"
+STATUS_DELETED = "DELETED"
 
 USER_TYPES = {"STUDENT": "Student", "FACULTY": "Faculty", "STAFF": "Staff"}
 
 STATUS_MESSAGES = {
+    STATUS_DELETED: "This account no longer exists.",
     STATUS_PENDING: (
         "Your account is waiting for admin approval. "
         "You can log in once it has been approved."
@@ -70,7 +78,7 @@ SECURITY_QUESTIONS = {
 PROFILE_COLUMNS = (
     "user_id, full_name, first_name, middle_initial, surname, username, email, "
     "role, status, user_type, id_number, department, year_level, phone, "
-    "created_at, last_login_at"
+    "created_at, last_login_at, is_available, consent_at"
 )
 
 YEAR_LEVELS = {
@@ -384,6 +392,8 @@ def login_required(view):
     @wraps(view)
     def wrapper(*args, **kwargs):
         if not session.get("access_token"):
+            if request.method == "GET":          # e.g. after scanning a QR label
+                session["next"] = request.full_path.rstrip("?")
             flash("Please log in first.", "error")
             return redirect(url_for("login"))
 
@@ -507,7 +517,7 @@ def change_password(user_id, new_password, source):
     emailed = False
     profile = load_profile(user_id)
     if profile and profile.get("email"):
-        when = datetime.now(PH_TZ).strftime("%B %d, %Y at %I:%M %p") + " (PHT)"
+        when = datetime.now(local_tz()).strftime("%B %d, %Y at %I:%M %p") + f" ({tz_label()})"
         result = mailer.send_password_changed(
             profile["email"],
             profile.get("full_name") or profile.get("username") or "there",
@@ -586,21 +596,38 @@ PRIORITY_HELP = {
     "HIGH": "Blocks my work or a class activity",
     "URGENT": "Affects many people or a critical service",
 }
-TICKET_STATUSES = ["OPEN", "ASSIGNED", "IN PROGRESS", "RESOLVED", "CLOSED"]
+TICKET_STATUSES = ["OPEN", "ASSIGNED", "IN PROGRESS", "ON HOLD", "RESOLVED", "CLOSED"]
 STATUS_LABELS = {
     "OPEN": "Open", "ASSIGNED": "Assigned", "IN PROGRESS": "In Progress",
-    "RESOLVED": "Resolved", "CLOSED": "Closed",
+    "ON HOLD": "On Hold", "RESOLVED": "Resolved", "CLOSED": "Closed",
 }
-ACTIVE_STATUSES = ("OPEN", "ASSIGNED", "IN PROGRESS")
+ACTIVE_STATUSES = ("OPEN", "ASSIGNED", "IN PROGRESS", "ON HOLD")   # not solved yet
+CLOCK_RUNNING = ("OPEN", "ASSIGNED", "IN PROGRESS")                # target time keeps counting
+SOURCES = {"WEB": "Website", "WALK_IN": "Walk-in", "PHONE": "Phone call", "OTHER": "Other"}
+ASSET_TYPES = ["Computer", "Laptop", "Printer", "Projector", "Display / TV", "Network device",
+               "Server", "Peripheral", "Other"]
+ASSET_STATUSES = {"ACTIVE": "In use", "IN_REPAIR": "In repair", "RETIRED": "Retired"}
+TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{1,39}$")
+TIMEZONES = {
+    "Asia/Manila": ("Philippines (Manila)", "PHT"),
+    "UTC": ("UTC", "UTC"),
+    "Asia/Singapore": ("Singapore", "SGT"),
+    "Asia/Tokyo": ("Japan (Tokyo)", "JST"),
+    "Asia/Dubai": ("UAE (Dubai)", "GST"),
+}
 PAGE_SIZE = 12
 
 DEFAULT_SETTINGS = {
     "registration_open": "true",
-    "email_notifications": "true",
-    "sla_hours_urgent": "4",
-    "sla_hours_high": "24",
-    "sla_hours_normal": "72",
-    "sla_hours_low": "120",
+    "email_ticket_updates": "true",
+    "email_account_updates": "true",
+    "auto_assign": "true",
+    "outage_threshold": "3",
+    "sla_hours_urgent": "4", "sla_hours_high": "24",
+    "sla_hours_normal": "72", "sla_hours_low": "120",
+    "response_hours_urgent": "1", "response_hours_high": "4",
+    "response_hours_normal": "8", "response_hours_low": "24",
+    "timezone": "Asia/Manila",
     "support_contact": "IT Support Office",
 }
 PHONE_RE = re.compile(r"^09\d{9}$")
@@ -669,16 +696,40 @@ def parse_ts(value):
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def local_tz():
+    """Time zone chosen by the admin (System Settings). Falls back to Philippine time."""
+    name = "Asia/Manila"
+    try:
+        name = get_settings().get("timezone", name)
+    except Exception:
+        pass
+    if ZoneInfo is not None:
+        try:
+            return ZoneInfo(name)
+        except Exception:
+            pass
+    return PH_TZ
+
+
+def tz_label():
+    name = "Asia/Manila"
+    try:
+        name = get_settings().get("timezone", name)
+    except Exception:
+        pass
+    return TIMEZONES.get(name, (name, name))[1]
+
+
 def fmt_dt(value):
     dt = parse_ts(value)
     if not dt:
         return "-"
-    return dt.astimezone(PH_TZ).strftime("%b %d, %Y %I:%M %p").replace(" 0", " ")
+    return dt.astimezone(local_tz()).strftime("%b %d, %Y %I:%M %p").replace(" 0", " ")
 
 
 def fmt_day(value):
     dt = parse_ts(value)
-    return dt.astimezone(PH_TZ).strftime("%b %d, %Y").replace(" 0", " ") if dt else "-"
+    return dt.astimezone(local_tz()).strftime("%b %d, %Y").replace(" 0", " ") if dt else "-"
 
 
 def hours_between(start, end):
@@ -823,10 +874,11 @@ def unread_count(user_id):
         return 0
 
 
-def email_event(profile, subject, heading, message, endpoint=None, **values):
+def email_event(profile, subject, heading, message, endpoint=None, kind="ticket", **values):
     """Send a notification email in the background. Never blocks the page and
-    never raises. Honours the 'email notifications' admin setting."""
-    if not profile or not profile.get("email") or not setting_on("email_notifications"):
+    never raises. kind: "ticket" or "account" (each has its own admin switch)."""
+    switch = "email_account_updates" if kind == "account" else "email_ticket_updates"
+    if not profile or not profile.get("email") or not setting_on(switch):
         return
     link = safe_app_url(endpoint, **values) if endpoint else ""
     name = profile.get("full_name") or profile.get("username") or "there"
@@ -891,3 +943,103 @@ def record_history(ticket_id, actor_id, action, previous=None, new=None, notes=N
         }).execute()
     except Exception:
         current_app.logger.exception("Could not record ticket history")
+
+
+
+# ------------------------------------------------------------------ #
+#  Text helpers, safe actions, response targets                      #
+# ------------------------------------------------------------------ #
+def cap_first_ml(text):
+    """Multi-line text: first letter is a capital, line breaks are kept."""
+    text = (text or "").strip()
+    return text[:1].upper() + text[1:]
+
+
+def guarded(view):
+    """Wrap a POST action: if something unexpected fails (for example a table is
+    missing in the database), log it and show a friendly message instead of an
+    'Internal Server Error' page."""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        try:
+            return view(*args, **kwargs)
+        except HTTPException:
+            raise
+        except Exception:
+            current_app.logger.exception("Action failed: %s %s", request.method, request.path)
+            flash("Something went wrong and your change was not saved. Please try again. "
+                  "If it keeps happening, tell the administrator (Admin > System Health shows what is missing).",
+                  "error")
+            if "ticket_id" in kwargs:
+                return redirect(url_for("tickets.detail", ticket_id=kwargs["ticket_id"]))
+            return redirect(url_for("dashboard"))
+    return wrapper
+
+
+def hours_setting(prefix, priority):
+    key = f"{prefix}_hours_{(priority or 'normal').lower()}"
+    try:
+        return max(int(get_settings().get(key, DEFAULT_SETTINGS.get(key, "8"))), 1)
+    except (TypeError, ValueError):
+        return int(DEFAULT_SETTINGS.get(key, "8"))
+
+
+def response_hours(priority):
+    return hours_setting("response", priority)
+
+
+def pick_technician(category_id):
+    """Smart assignment: choose the available technician who handles this kind of
+    problem and currently has the fewest open tickets. Returns a user row or None."""
+    admin = get_admin_client()
+    staff = (
+        admin.table("users").select("user_id, full_name")
+        .eq("role", ROLE_STAFF).eq("status", STATUS_ACTIVE).eq("is_available", True)
+        .execute()
+    ).data or []
+    if not staff:
+        return None
+    ids = [s["user_id"] for s in staff]
+
+    skilled = (
+        admin.table("staff_skills").select("staff_id")
+        .eq("category_id", category_id).in_("staff_id", ids).execute()
+    ).data or []
+    skilled_ids = {r["staff_id"] for r in skilled}
+    pool = [s for s in staff if s["user_id"] in skilled_ids] or staff
+
+    busy = (
+        admin.table("tickets").select("assigned_staff_id")
+        .in_("assigned_staff_id", [s["user_id"] for s in pool])
+        .in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"]).limit(5000).execute()
+    ).data or []
+    load = {}
+    for row in busy:
+        load[row["assigned_staff_id"]] = load.get(row["assigned_staff_id"], 0) + 1
+    return min(pool, key=lambda s: (load.get(s["user_id"], 0), s["full_name"] or ""))
+
+
+_banner_cache = {"at": 0.0, "rows": []}
+
+
+def active_announcements():
+    """Notices to show at the top of every page (cached for 30 seconds)."""
+    if time.time() - _banner_cache["at"] < 30:
+        return _banner_cache["rows"]
+    rows = []
+    try:
+        rows = (
+            get_admin_client().table("announcements").select("*")
+            .eq("is_active", True).lte("starts_at", now_iso())
+            .order("created_at", desc=True).limit(10).execute()
+        ).data or []
+        rows = [r for r in rows if not r.get("ends_at") or (parse_ts(r["ends_at"]) and
+                parse_ts(r["ends_at"]) >= datetime.now(timezone.utc))]
+    except Exception:
+        current_app.logger.exception("Could not load announcements")
+    _banner_cache.update(at=time.time(), rows=rows)
+    return rows
+
+
+def clear_banner_cache():
+    _banner_cache["at"] = 0.0

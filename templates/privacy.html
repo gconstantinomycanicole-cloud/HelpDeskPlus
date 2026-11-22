@@ -1,0 +1,37 @@
+{% extends "page_public.html" %}
+{% block title %}Privacy Notice{% endblock %}
+{% block doc %}
+<h1>Privacy Notice</h1>
+<p class="muted">How HelpDesk+ handles your personal information, in line with the Data Privacy Act of 2012 (Republic Act 10173).</p>
+
+<h2>What we collect</h2>
+<ul>
+    <li>Your name, username, email address, user type, and your student number or employee ID.</li>
+    <li>Your program, college, department or office, year level (students), and an optional mobile number.</li>
+    <li>The IT concerns you report: titles, descriptions, locations, messages and their history.</li>
+    <li>Sign-in times and security records (for example, password changes). Passwords are never stored as plain text.</li>
+</ul>
+
+<h2>Why we collect it</h2>
+<ul>
+    <li>To check that you belong to the school community and to run your account.</li>
+    <li>To receive, assign, solve and follow IT support requests, and to email you about them.</li>
+    <li>To measure and improve IT service, using summaries and reports.</li>
+</ul>
+
+<h2>Who can see it</h2>
+<p>Only authorised IT staff and administrators see tickets and account details. You see only your own tickets. Internal technician notes are never shown to requesters. We do not sell your information or share it with outside companies, except the services that run this system (database hosting and email delivery).</p>
+
+<h2>How long we keep it</h2>
+<p>We keep your information while your account is active. If you delete your account, your personal details are erased. Ticket records stay without your name so the school keeps a history of IT service.</p>
+
+<h2>Your rights</h2>
+<ul>
+    <li><strong>Access and correction:</strong> see and update your details in Profile Settings. Your ID, username and email are changed by an administrator.</li>
+    <li><strong>Erasure:</strong> delete your account in Profile Settings (you must have no unfinished tickets).</li>
+    <li><strong>Questions or complaints:</strong> contact {{ setting('support_contact', 'the IT Support Office') }}. You may also contact the National Privacy Commission.</li>
+</ul>
+
+<h2>How we protect it</h2>
+<p>Passwords are hashed. Password resets use one-time links that expire. Access depends on your role. Administrator actions are logged. Pages send security headers and the system does not accept file uploads.</p>
+{% endblock %}

@@ -44,6 +44,22 @@
             <p class="lead" style="margin-bottom:14px">To change your password, confirm your current one and we will email a confirmation link to {{ masked_email }}.</p>
             <a class="btn btn-ghost" href="{{ url_for('account.password') }}">Change password</a>
         </section>
+        <section class="panel danger-zone">
+            <h3>Delete my account</h3>
+            {% if role == 'ADMIN' %}
+                <p class="lead" style="margin:0">Administrator accounts must be removed by another administrator.</p>
+            {% else %}
+                <p class="lead" style="margin-bottom:14px">This erases your personal details and signs you out for good. Your tickets stay without your name so the school keeps its service history. You must have no unfinished tickets. This cannot be undone.</p>
+                <form method="POST" action="{{ url_for('account.delete_account') }}" novalidate data-form data-no-autofocus
+                      data-confirm="Delete your account permanently? This cannot be undone." data-confirm-label="Delete my account" data-confirm-title="Delete account?" data-confirm-danger>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {{ field('delete_password', 'Your password', type='password', name='current_password',
+                             placeholder='Enter your password', autocomplete='current-password', validate='required', password=true) }}
+                    {{ field('confirm_text', 'Type DELETE to confirm', placeholder='DELETE', validate='deletetext', autocomplete='off') }}
+                    <button type="submit" class="btn btn-line-danger">Delete my account</button>
+                </form>
+            {% endif %}
+        </section>
     </div>
 </div>
 {% endblock %}

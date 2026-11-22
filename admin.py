@@ -1,6 +1,7 @@
 """Administrator pages: users, categories, reports, settings, activity log."""
 import csv
 import io
+import os
 import re
 from datetime import datetime, timedelta
 
@@ -101,12 +102,12 @@ def set_status(user_id):
                 email_event(person, "Your HelpDesk+ account was approved",
                             "Your account is approved",
                             "Good news! An administrator approved your account. "
-                            "You can now log in and submit IT tickets.", "login")
+                            "You can now log in and submit IT tickets.", "login", kind="account")
             elif person and new_status == STATUS_REJECTED:
                 email_event(person, "Your HelpDesk+ registration",
                             "Registration not approved",
                             "Your registration was not approved. Please visit the "
-                            "IT office if you think this is a mistake.")
+                            "IT office if you think this is a mistake.", kind="account")
             flash({
                 STATUS_ACTIVE: "Account approved. The user was emailed and can now log in.",
                 STATUS_REJECTED: "Registration rejected.",
@@ -130,6 +131,11 @@ def user_edit(user_id):
     is_self = user_id == session.get("user_id")
     is_student = bool(person.get("year_level")) or (person.get("user_type") or "") == "STUDENT"
     errors = {}
+    all_categories = list_categories()
+    skills = {r["category_id"] for r in (
+        db().table("staff_skills").select("category_id").eq("staff_id", user_id).execute().data or [])}
+    if request.method == "POST":
+        skills = {int(x) for x in request.form.getlist("skills") if x.isdigit()}
 
     from account import split_full_name
     first, mi, last = (person.get("first_name"), person.get("middle_initial"), person.get("surname"))
@@ -190,6 +196,11 @@ def user_edit(user_id):
                 elif role_of(person) == ROLE_STAFF and (person.get("user_type") == "IT_STAFF"):
                     updates["user_type"] = "STAFF"
                 db().table("users").update(updates).eq("user_id", user_id).execute()
+                db().table("staff_skills").delete().eq("staff_id", user_id).execute()
+                if role == ROLE_STAFF and skills:
+                    valid = {c["category_id"] for c in all_categories}
+                    db().table("staff_skills").insert(
+                        [{"staff_id": user_id, "category_id": c} for c in skills if c in valid]).execute()
                 audit(actor(), "USER_EDITED", "user", user_id,
                       user=person.get("username"), role=role)
                 flash("Account saved.", "success")
@@ -201,6 +212,7 @@ def user_edit(user_id):
     return render_template(
         "admin_user_edit.html", person=person, errors=errors, values=values,
         is_self=is_self, is_student=is_student, year_levels=YEAR_LEVELS,
+        all_categories=all_categories, skills=skills,
     )
 
 
@@ -369,21 +381,23 @@ def category_update(category_id):
 
 
 # ------------------------------------------------------------------ #
-#  Reports (view, print, download)                                   #
+#  Reports (view, print, PDF, CSV)                                   #
 # ------------------------------------------------------------------ #
 REPORT_COLS = (
     "ticket_number, title, status, priority, category_name, location, requester_name, "
-    "requester_type, staff_name, assigned_staff_id, created_at, due_at, first_response_at, "
-    "resolved_at, closed_at, rating, is_overdue, resolution_notes"
+    "requester_type, staff_name, assigned_staff_id, created_at, due_at, response_due_at, "
+    "first_response_at, resolved_at, closed_at, rating, is_overdue, resolution_notes, "
+    "asset_tag, asset_name, source"
 )
 
 
 def report_range():
-    today = datetime.now(PH_TZ).date()
+    tz = local_tz()
+    today = datetime.now(tz).date()
+
     def read(name, fallback):
-        raw = request.args.get(name, "")
         try:
-            return datetime.strptime(raw, "%Y-%m-%d").date()
+            return datetime.strptime(request.args.get(name, ""), "%Y-%m-%d").date()
         except ValueError:
             return fallback
     end = read("to", today)
@@ -392,9 +406,8 @@ def report_range():
         start, end = end, start
     if (end - start).days > 366:
         start = end - timedelta(days=366)
-    # tickets created from 00:00 (PHT) of `start` until the end of `end`
-    lo = datetime(start.year, start.month, start.day, tzinfo=PH_TZ)
-    hi = datetime(end.year, end.month, end.day, tzinfo=PH_TZ) + timedelta(days=1)
+    lo = datetime(start.year, start.month, start.day, tzinfo=tz)
+    hi = datetime(end.year, end.month, end.day, tzinfo=tz) + timedelta(days=1)
     return start, end, lo.isoformat(), hi.isoformat()
 
 
@@ -411,20 +424,22 @@ def average(values):
     return sum(values) / len(values) if values else None
 
 
-def compute_report(rows):
+def on_time(rows, done_key, due_key):
+    pool = [r for r in rows if r.get(done_key) and r.get(due_key)]
+    met = [r for r in pool if parse_ts(r[done_key]) and parse_ts(r[due_key])
+           and parse_ts(r[done_key]) <= parse_ts(r[due_key])]
+    return round(100 * len(met) / len(pool)) if pool else None
+
+
+def compute_report(rows, start=None, end=None):
     total = len(rows)
     by_status = {s: sum(1 for r in rows if r["status"] == s) for s in TICKET_STATUSES}
     by_priority = {p: sum(1 for r in rows if r["priority"] == p) for p in PRIORITIES}
     cats = {}
     for r in rows:
         cats[r["category_name"]] = cats.get(r["category_name"], 0) + 1
-    by_category = sorted(cats.items(), key=lambda kv: -kv[1])
 
     resolved = [r for r in rows if r.get("resolved_at")]
-    with_due = [r for r in resolved if r.get("due_at")]
-    met = [r for r in with_due
-           if (parse_ts(r["resolved_at"]) and parse_ts(r["due_at"])
-               and parse_ts(r["resolved_at"]) <= parse_ts(r["due_at"]))]
     ratings = [r["rating"] for r in rows if r.get("rating")]
 
     staff = {}
@@ -438,24 +453,48 @@ def compute_report(rows):
             s["hours"].append(hours_between(r["created_at"], r["resolved_at"]))
         if r.get("rating"):
             s["ratings"].append(r["rating"])
-    staff_rows = sorted(
-        ({"name": k, "assigned": v["assigned"], "resolved": v["resolved"],
-          "avg_hours": average(v["hours"]), "avg_rating": average(v["ratings"])}
-         for k, v in staff.items()),
-        key=lambda x: -x["assigned"],
-    )
+
+    places, assets = {}, {}
+    for r in rows:
+        key = (r.get("location") or "").strip().lower()
+        if key:
+            places.setdefault(key, [r["location"].strip(), 0])[1] += 1
+        if r.get("asset_tag"):
+            assets.setdefault(r["asset_tag"], [f"{r['asset_tag']} ({r.get('asset_name') or ''})", 0])[1] += 1
+
+    per_day = {}
+    tz = local_tz()
+    for r in rows:
+        created = parse_ts(r["created_at"])
+        if created:
+            day = created.astimezone(tz).date()
+            per_day[day] = per_day.get(day, 0) + 1
+    days = []
+    if start and end:
+        first = max(start, end - timedelta(days=30))
+        d = first
+        while d <= end:
+            days.append((d.strftime("%b %d").replace(" 0", " "), per_day.get(d, 0)))
+            d += timedelta(days=1)
 
     return {
         "total": total, "by_status": by_status, "by_priority": by_priority,
-        "by_category": by_category, "overdue": sum(1 for r in rows if r.get("is_overdue")),
-        "resolved": len(resolved),
+        "by_category": sorted(cats.items(), key=lambda kv: -kv[1]),
+        "overdue": sum(1 for r in rows if r.get("is_overdue")), "resolved": len(resolved),
         "avg_resolution": average([hours_between(r["created_at"], r["resolved_at"]) for r in resolved]),
         "avg_first_response": average([hours_between(r["created_at"], r["first_response_at"])
                                        for r in rows if r.get("first_response_at")]),
-        "sla_pct": round(100 * len(met) / len(with_due)) if with_due else None,
+        "sla_pct": on_time(resolved, "resolved_at", "due_at"),
+        "response_pct": on_time(rows, "first_response_at", "response_due_at"),
         "avg_rating": average(ratings), "rating_count": len(ratings),
         "unassigned": sum(1 for r in rows if r["status"] == "OPEN" and not r.get("assigned_staff_id")),
-        "staff": staff_rows,
+        "staff": sorted(
+            ({"name": k, "assigned": v["assigned"], "resolved": v["resolved"],
+              "avg_hours": average(v["hours"]), "avg_rating": average(v["ratings"])}
+             for k, v in staff.items()), key=lambda x: -x["assigned"]),
+        "top_places": [(v[0], v[1]) for v in sorted(places.values(), key=lambda x: -x[1])[:6]],
+        "top_assets": [(v[0], v[1]) for v in sorted(assets.values(), key=lambda x: -x[1])[:6]],
+        "per_day": days,
     }
 
 
@@ -470,8 +509,8 @@ def reports():
         rows = []
         flash("Could not load the report data.", "error")
     return render_template(
-        "admin_reports.html", r=compute_report(rows), start=start, end=end,
-        recent=rows[:25], generated=fmt_dt(now_iso()),
+        "admin_reports.html", r=compute_report(rows, start, end), start=start, end=end,
+        recent=rows[:25], generated=fmt_dt(now_iso()), tz=tz_label(),
     )
 
 
@@ -482,26 +521,158 @@ def reports_export():
     out = io.StringIO()
     out.write("\ufeff")
     writer = csv.writer(out)
-    writer.writerow(["Ticket number", "Title", "Category", "Priority", "Status", "Location",
-                     "Requester", "Requester type", "Assigned to", "Submitted", "Due",
-                     "First response", "Resolved", "Closed", "Rating", "Overdue",
-                     "Resolution notes"])
+    writer.writerow(["Ticket number", "Title", "Category", "Priority", "Status", "Location", "Equipment",
+                     "Requester", "Requester type", "Assigned to", "Received via", "Submitted",
+                     "Respond by", "First response", "Resolve by", "Resolved", "Closed", "Rating",
+                     "Overdue", "Resolution notes"])
     for r in load_report_rows(lo, hi):
         writer.writerow([csv_safe(x) for x in (
             r["ticket_number"], r["title"], r["category_name"], r["priority"], r["status"],
-            r.get("location"), r["requester_name"], r.get("requester_type"), r.get("staff_name"),
-            fmt_dt(r["created_at"]), fmt_dt(r.get("due_at")), fmt_dt(r.get("first_response_at")),
-            fmt_dt(r.get("resolved_at")), fmt_dt(r.get("closed_at")), r.get("rating"),
-            "Yes" if r.get("is_overdue") else "No", r.get("resolution_notes"),
+            r.get("location"), r.get("asset_tag"), r["requester_name"], r.get("requester_type"),
+            r.get("staff_name"), SOURCES.get(r.get("source"), r.get("source")),
+            fmt_dt(r["created_at"]), fmt_dt(r.get("response_due_at")), fmt_dt(r.get("first_response_at")),
+            fmt_dt(r.get("due_at")), fmt_dt(r.get("resolved_at")), fmt_dt(r.get("closed_at")),
+            r.get("rating"), "Yes" if r.get("is_overdue") else "No", r.get("resolution_notes"),
         )])
-    audit(actor(), "REPORT_EXPORTED", "report", f"{start}..{end}")
+    audit(actor(), "REPORT_EXPORTED", "report", f"{start}..{end}", format="csv")
     return Response(out.getvalue(), mimetype="text/csv", headers={
         "Content-Disposition": f"attachment; filename=helpdesk-tickets-{start}_{end}.csv"})
+
+
+def build_report_pdf(r, rows, start, end, generated):
+    from xml.sax.saxutils import escape
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.graphics.shapes import Drawing, Rect, String
+    from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    navy, grey, line = colors.HexColor("#0c2456"), colors.HexColor("#5b6785"), colors.HexColor("#dde3ef")
+    base = getSampleStyleSheet()
+    body = ParagraphStyle("b", parent=base["BodyText"], fontName="Helvetica", fontSize=8.5, leading=11)
+    small = ParagraphStyle("s", parent=body, fontSize=7.5, leading=9.5, textColor=grey)
+    h1 = ParagraphStyle("h1", parent=base["Heading1"], fontName="Helvetica-Bold", fontSize=18, textColor=navy, spaceAfter=2)
+    h2 = ParagraphStyle("h2", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=11, textColor=navy, spaceBefore=10, spaceAfter=4)
+    P = lambda text, style=body: Paragraph(escape(str(text if text is not None else "-")), style)
+
+    def table(data, widths, header=True):
+        t = Table(data, colWidths=widths, repeatRows=1 if header else 0)
+        style = [("FONTNAME", (0, 0), (-1, -1), "Helvetica"), ("FONTSIZE", (0, 0), (-1, -1), 8),
+                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, line),
+                 ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
+        if header:
+            style += [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2fa")),
+                      ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("TEXTCOLOR", (0, 0), (-1, 0), navy)]
+        t.setStyle(TableStyle(style))
+        return t
+
+    def bars(items, width=170 * mm):
+        items = list(items) or [("No data", 0)]
+        peak = max((n for _, n in items), default=1) or 1
+        d = Drawing(width, 14 * len(items) + 2)
+        for i, (label, n) in enumerate(items):
+            y = 14 * (len(items) - 1 - i) + 2
+            d.add(String(0, y + 2, str(label)[:26], fontName="Helvetica", fontSize=8))
+            d.add(Rect(120, y, 4 + (width - 160) * n / peak, 9, fillColor=navy, strokeColor=None))
+            d.add(String(128 + (width - 160) * n / peak, y + 2, str(n), fontName="Helvetica-Bold", fontSize=8))
+        return d
+
+    story = []
+    logo = os.path.join(current_app.root_path, "static", "img", "mpc-logo.png")
+    head = [[Image(logo, 16 * mm, 16 * mm) if os.path.exists(logo) else "",
+             [Paragraph("HelpDesk+ Ticket Report", h1),
+              P(f"Marikina Polytechnic College  |  {start} to {end}  |  Generated {generated}", small)]]]
+    ht = Table(head, colWidths=[20 * mm, 150 * mm])
+    ht.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    story += [ht, Spacer(1, 6)]
+
+    kpi = [
+        ("Tickets submitted", r["total"]), ("Resolved or closed", r["resolved"]),
+        ("Avg. time to resolve", fmt_hours(r["avg_resolution"])),
+        ("Resolved within target", f"{r['sla_pct']}%" if r["sla_pct"] is not None else "-"),
+        ("Avg. first response", fmt_hours(r["avg_first_response"])),
+        ("Answered within target", f"{r['response_pct']}%" if r["response_pct"] is not None else "-"),
+        ("Overdue now", r["overdue"]),
+        ("Satisfaction", f"{r['avg_rating']:.1f} / 5 ({r['rating_count']})" if r["avg_rating"] else "-"),
+    ]
+    cells = [[Paragraph(f"<b><font size=13 color='#0c2456'>{escape(str(v))}</font></b><br/><font size=7.5 color='#5b6785'>{escape(k)}</font>", body)
+              for k, v in kpi[i:i + 4]] for i in (0, 4)]
+    kt = Table(cells, colWidths=[42.5 * mm] * 4)
+    kt.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.5, line), ("INNERGRID", (0, 0), (-1, -1), 0.5, line),
+                            ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    story += [kt]
+
+    story += [Paragraph("Tickets by status", h2), bars([(STATUS_LABELS[k], v) for k, v in r["by_status"].items()])]
+    story += [Paragraph("Tickets by priority", h2), bars([(PRIORITIES[k], v) for k, v in r["by_priority"].items()])]
+    story += [Paragraph("Tickets by category", h2), bars(r["by_category"][:8])]
+    if r["per_day"]:
+        story += [Paragraph("Tickets per day", h2), bars([(d, n) for d, n in r["per_day"] if n][:20])]
+
+    if r["staff"]:
+        data = [["Technician", "Assigned", "Resolved", "Avg. time", "Rating"]] + [
+            [P(s["name"]), s["assigned"], s["resolved"], fmt_hours(s["avg_hours"]),
+             f"{s['avg_rating']:.1f}" if s["avg_rating"] else "-"] for s in r["staff"]]
+        story += [Paragraph("Technician workload", h2), table(data, [70 * mm, 25 * mm, 25 * mm, 25 * mm, 25 * mm])]
+    if r["top_places"] or r["top_assets"]:
+        story += [Paragraph("Problem hot spots", h2)]
+        if r["top_places"]:
+            story += [table([["Location", "Tickets"]] + [[P(a), b] for a, b in r["top_places"]], [130 * mm, 40 * mm])]
+        if r["top_assets"]:
+            story += [Spacer(1, 4), table([["Equipment reported most", "Tickets"]] + [[P(a), b] for a, b in r["top_assets"]], [130 * mm, 40 * mm])]
+
+    if rows:
+        data = [["Ticket", "Category", "Priority", "Status", "Assigned to", "Submitted"]]
+        for t in rows[:40]:
+            data.append([[P(t["ticket_number"]), P(t["title"][:60], small)], P(t["category_name"]),
+                         PRIORITIES.get(t["priority"], t["priority"]), STATUS_LABELS.get(t["status"], t["status"]),
+                         P(t.get("staff_name") or "-"), fmt_day(t["created_at"])])
+        story += [Paragraph("Latest tickets in this period", h2),
+                  table(data, [48 * mm, 28 * mm, 18 * mm, 22 * mm, 30 * mm, 24 * mm]),
+                  P("Showing up to 40 tickets. Download the CSV for every ticket.", small)]
+
+    def footer(canvas_, doc_):
+        canvas_.saveState()
+        canvas_.setFont("Helvetica", 7.5)
+        canvas_.setFillColor(grey)
+        canvas_.drawString(20 * mm, 10 * mm, "HelpDesk+  |  Marikina Polytechnic College")
+        canvas_.drawRightString(A4[0] - 20 * mm, 10 * mm, f"Page {doc_.page}")
+        canvas_.restoreState()
+
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=16 * mm,
+                      bottomMargin=18 * mm, title="HelpDesk+ Ticket Report", author="HelpDesk+").build(
+        story, onFirstPage=footer, onLaterPages=footer)
+    return buf.getvalue()
+
+
+@bp.route("/reports/report.pdf")
+@role_required(ROLE_ADMIN)
+def reports_pdf():
+    """A real PDF file you can save without printing."""
+    start, end, lo, hi = report_range()
+    rows = load_report_rows(lo, hi)
+    pdf = build_report_pdf(compute_report(rows, start, end), rows, start, end, fmt_dt(now_iso()))
+    audit(actor(), "REPORT_EXPORTED", "report", f"{start}..{end}", format="pdf")
+    return Response(pdf, mimetype="application/pdf", headers={
+        "Content-Disposition": f"attachment; filename=helpdesk-report-{start}_{end}.pdf"})
 
 
 # ------------------------------------------------------------------ #
 #  System settings                                                   #
 # ------------------------------------------------------------------ #
+PRIORITY_KEYS = ("urgent", "high", "normal", "low")
+
+
+def email_status():
+    return {
+        "configured": mailer.is_configured(),
+        "host": os.getenv("SMTP_HOST", ""),
+        "sender": mask_email(os.getenv("SMTP_USER", "")) if os.getenv("SMTP_USER") else "",
+        "base_url": os.getenv("APP_BASE_URL", "").strip(),
+    }
+
+
 @bp.route("/settings", methods=["GET", "POST"])
 @role_required(ROLE_ADMIN)
 def settings():
@@ -511,17 +682,30 @@ def settings():
 
     if request.method == "POST":
         f = request.form
+        onoff = lambda key: "true" if f.get(key) == "on" else "false"
         new = {
-            "registration_open": "true" if f.get("registration_open") == "on" else "false",
-            "email_notifications": "true" if f.get("email_notifications") == "on" else "false",
+            "registration_open": onoff("registration_open"),
+            "email_ticket_updates": onoff("email_ticket_updates"),
+            "email_account_updates": onoff("email_account_updates"),
+            "auto_assign": onoff("auto_assign"),
             "support_contact": cap_first(f.get("support_contact", "")),
+            "timezone": f.get("timezone", ""),
+            "outage_threshold": f.get("outage_threshold", "").strip(),
         }
-        for pr in ("urgent", "high", "normal", "low"):
-            key = f"sla_hours_{pr}"
-            raw = f.get(key, "").strip()
-            if not raw.isdigit() or not 1 <= int(raw) <= 720:
-                errors[key] = "Enter whole hours from 1 to 720."
-            new[key] = raw
+        for pr in PRIORITY_KEYS:
+            for prefix in ("sla", "response"):
+                key = f"{prefix}_hours_{pr}"
+                raw = f.get(key, "").strip()
+                if not raw.isdigit() or not 1 <= int(raw) <= 720:
+                    errors[key] = "Enter whole hours from 1 to 720."
+                new[key] = raw
+            if (not errors.get(f"sla_hours_{pr}") and not errors.get(f"response_hours_{pr}")
+                    and int(new[f"response_hours_{pr}"]) > int(new[f"sla_hours_{pr}"])):
+                errors[f"response_hours_{pr}"] = "Must not be longer than the resolve time."
+        if not new["outage_threshold"].isdigit() or not 2 <= int(new["outage_threshold"]) <= 50:
+            errors["outage_threshold"] = "Enter a number from 2 to 50."
+        if new["timezone"] not in TIMEZONES:
+            errors["timezone"] = "Choose a time zone from the list."
         if len(new["support_contact"]) > 120:
             errors["support_contact"] = "Please keep it under 120 characters."
         values = new
@@ -531,13 +715,147 @@ def settings():
                 save_settings(new, actor())
                 audit(actor(), "SETTINGS_UPDATED", "settings", None,
                       **{k: v for k, v in new.items() if current.get(k) != v})
-                flash("Settings saved. New SLA hours apply to tickets submitted from now on.", "success")
+                flash("Settings saved. New targets apply to tickets submitted from now on.", "success")
                 return redirect(url_for("admin.settings"))
             except Exception:
                 current_app.logger.exception("Saving settings failed")
                 errors["form"] = "Could not save the settings."
 
-    return render_template("admin_settings.html", errors=errors, values=values)
+    return render_template("admin_settings.html", errors=errors, values=values,
+                           email=email_status(), timezones=TIMEZONES, keys=PRIORITY_KEYS)
+
+
+@bp.route("/settings/test-email", methods=["POST"])
+@role_required(ROLE_ADMIN)
+@guarded
+def test_email():
+    me = g.profile
+    result = mailer.send_notice(
+        me["email"], "HelpDesk+ test email", "Your email is working", me.get("full_name") or "there",
+        "This is a test message from HelpDesk+. If you can read it, ticket updates and password emails will be delivered.",
+        safe_app_url("dashboard"), allow_console=current_app.debug)
+    if result == "sent":
+        flash(f"Test email sent to {mask_email(me['email'])}. Check the inbox (and spam).", "success")
+    elif result == "console":
+        flash("Email sending is not set up, so the test message was printed in the terminal instead.", "info")
+    else:
+        flash("The test email could not be sent. " + (mailer.last_error() or
+              "Check SMTP_HOST, SMTP_USER and SMTP_PASSWORD in .env.") +
+              " After changing .env, stop and start the program again.", "error")
+    return redirect(url_for("admin.settings"))
+
+
+# ------------------------------------------------------------------ #
+#  Announcements (campus-wide notices)                               #
+# ------------------------------------------------------------------ #
+@bp.route("/announcements", methods=["GET", "POST"])
+@role_required(ROLE_ADMIN)
+def announcements():
+    errors, values = {}, {"severity": "INFO"}
+    if request.method == "POST":
+        f = request.form
+        title = cap_first(f.get("title", ""))
+        message = cap_first_ml(f.get("message", ""))
+        severity = f.get("severity", "")
+        until = f.get("until", "").strip()
+        values = {"title": title, "message": message, "severity": severity, "until": until}
+        check_text(errors, "title", title, "title", 3, 120)
+        check_text(errors, "message", message, "message", 3, 1000)
+        if severity not in ("INFO", "WARNING", "OUTAGE"):
+            errors["severity"] = "Choose a type."
+        ends_at = None
+        if until:
+            try:
+                d = datetime.strptime(until, "%Y-%m-%d")
+                ends_at = datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=local_tz())
+                if ends_at < datetime.now(local_tz()):
+                    errors["until"] = "Choose today or a later date."
+            except ValueError:
+                errors["until"] = "Enter a valid date."
+        if not errors:
+            try:
+                db().table("announcements").insert({
+                    "title": title, "message": message, "severity": severity,
+                    "ends_at": ends_at.isoformat() if ends_at else None, "created_by": actor(),
+                }).execute()
+                clear_banner_cache()
+                audit(actor(), "ANNOUNCEMENT_POSTED", "announcement", None, title=title)
+                flash("Announcement posted. Everyone will see it at the top of their pages.", "success")
+                return redirect(url_for("admin.announcements"))
+            except Exception:
+                current_app.logger.exception("Announcement failed")
+                errors["form"] = "Could not post the announcement."
+    rows = db().table("announcements").select("*").order("created_at", desc=True).limit(50).execute().data or []
+    return render_template("admin_announcements.html", rows=rows, errors=errors, values=values)
+
+
+@bp.route("/announcements/<int:announcement_id>/toggle", methods=["POST"])
+@role_required(ROLE_ADMIN)
+@guarded
+def announcement_toggle(announcement_id):
+    rows = db().table("announcements").select("is_active").eq("announcement_id", announcement_id).limit(1).execute().data or []
+    if rows:
+        db().table("announcements").update({"is_active": not rows[0]["is_active"]}) \
+            .eq("announcement_id", announcement_id).execute()
+        clear_banner_cache()
+    return redirect(url_for("admin.announcements"))
+
+
+@bp.route("/announcements/<int:announcement_id>/delete", methods=["POST"])
+@role_required(ROLE_ADMIN)
+@guarded
+def announcement_delete(announcement_id):
+    db().table("announcements").delete().eq("announcement_id", announcement_id).execute()
+    clear_banner_cache()
+    flash("Announcement deleted.", "success")
+    return redirect(url_for("admin.announcements"))
+
+
+# ------------------------------------------------------------------ #
+#  System health: what is set up, what is missing                    #
+# ------------------------------------------------------------------ #
+HEALTH_CHECKS = [
+    ("users", "user_id, role, status, user_type, id_number, department, year_level, phone, first_name, is_available, consent_at, deleted_at"),
+    ("categories", "category_id, category_name, is_active"),
+    ("tickets", "ticket_id, due_at, response_due_at, first_response_at, asset_id, source, created_by, rating, resolution_notes"),
+    ("ticket_details", "ticket_id, is_overdue, is_response_late, asset_tag, created_by_name"),
+    ("ticket_history", "history_id, action, updated_by"),
+    ("ticket_comments", "comment_id, is_internal"),
+    ("notifications", "notification_id, read_at"),
+    ("audit_logs", "log_id, details"),
+    ("system_settings", "setting_key, setting_value"),
+    ("assets", "asset_id, asset_tag, status"),
+    ("staff_skills", "staff_id, category_id"),
+    ("kb_articles", "article_id, is_published, helpful_yes"),
+    ("kb_votes", "article_id, user_id"),
+    ("announcements", "announcement_id, severity, is_active"),
+    ("security_answers", "user_id"),
+    ("password_history", "id, changed_via"),
+    ("password_reset_tokens", "id, purpose, used_at"),
+]
+
+
+@bp.route("/health")
+@role_required(ROLE_ADMIN)
+def health():
+    results = []
+    for table, cols in HEALTH_CHECKS:
+        try:
+            db().table(table).select(cols).limit(1).execute()
+            results.append({"name": table, "ok": True, "detail": ""})
+        except Exception as exc:
+            text = str(exc).replace("\n", " ")
+            results.append({"name": table, "ok": False, "detail": text[:220]})
+    mail = email_status()
+    config = [
+        {"name": "Database service key", "ok": admin_available(), "detail": "SUPABASE_SERVICE_KEY is set." if admin_available() else "Add SUPABASE_SERVICE_KEY to .env."},
+        {"name": "Email sending (SMTP)", "ok": mail["configured"], "detail": (f"{mail['host']} as {mail['sender']}" + (f". Last problem: {mailer.last_error()}" if mailer.last_error() else "")) if mail["configured"] else "Not set up. Emails only print in the terminal. Fill SMTP_HOST, SMTP_USER and SMTP_PASSWORD in .env."},
+        {"name": "Website address for email links", "ok": bool(mail["base_url"]), "detail": mail["base_url"] or "APP_BASE_URL is empty. Fine for testing on your computer; set it before going live."},
+        {"name": "Secure session cookie", "ok": bool(current_app.config.get("SESSION_COOKIE_SECURE")), "detail": "On." if current_app.config.get("SESSION_COOKIE_SECURE") else "Off. Turn on SESSION_COOKIE_SECURE=true once the site uses https://."},
+        {"name": "Debug mode", "ok": not current_app.debug, "detail": "Off." if not current_app.debug else "ON. Turn it off (app.run(debug=False)) before real users use the system."},
+    ]
+    return render_template("admin_health.html", results=results, config=config,
+                           failed=sum(1 for r in results if not r["ok"]))
 
 
 # ------------------------------------------------------------------ #

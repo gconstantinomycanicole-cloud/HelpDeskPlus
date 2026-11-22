@@ -10,9 +10,11 @@ Main application file. Run it with:   python app.py
   admin.py    users, categories, reports, settings, activity log
   mailer.py   sending email
 """
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta
+from logging.handlers import RotatingFileHandler
 
 from flask import (
     Flask, render_template, request, redirect, url_for, session, flash, g
@@ -37,12 +39,29 @@ app.config.update(
 )
 
 # ------------------------------------------------------------------ #
+#  Logging: every error is written to logs/helpdesk.log              #
+# ------------------------------------------------------------------ #
+try:
+    os.makedirs(os.path.join(app.root_path, "logs"), exist_ok=True)
+    _handler = RotatingFileHandler(os.path.join(app.root_path, "logs", "helpdesk.log"),
+                                   maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    app.logger.addHandler(_handler)
+    app.logger.setLevel(logging.INFO)
+    logging.getLogger("mailer").addHandler(_handler)   # email errors go to the same log file
+except OSError:                      # read-only hosting: the terminal log is enough
+    pass
+if app.secret_key == "local-development-key-change-before-deployment":
+    app.logger.warning("FLASK_SECRET_KEY is not set. Set a long random value in .env.")
+
+# ------------------------------------------------------------------ #
 #  Template helpers                                                  #
 # ------------------------------------------------------------------ #
 app.jinja_env.globals.update(
     role_of=role_of, status_of=status_of, role_label=role_label,
     csrf_token=csrf_token, fmt_hours=fmt_hours,
-    PRIORITIES=PRIORITIES, PRIORITY_HELP=PRIORITY_HELP,
+    PRIORITIES=PRIORITIES, PRIORITY_HELP=PRIORITY_HELP, SOURCES=SOURCES,
+    ASSET_STATUSES=ASSET_STATUSES, ASSET_TYPES_LIST=ASSET_TYPES,
     TICKET_STATUSES=TICKET_STATUSES, STATUS_LABELS=STATUS_LABELS,
     setting=lambda key, default="": get_settings().get(key, default),
 )
@@ -71,6 +90,8 @@ def inject_globals():
         "nav_user": nav_user,
         "user_types": USER_TYPES,
         "csp_nonce": g.get("csp_nonce", ""),
+        "announcements": active_announcements() if profile else [],
+        "tz_name": tz_label() if profile else "",
     }
 
 
@@ -127,6 +148,25 @@ def not_found(_):
     ), 404
 
 
+@app.errorhandler(Exception)
+def unexpected_error(exc):
+    """Any unexpected crash: log the details with a reference code and show a friendly page."""
+    if isinstance(exc, HTTPException):
+        return exc
+    if app.debug:
+        raise exc                      # keep Flask's debugger while developing
+    ref = secrets.token_hex(4).upper()
+    app.logger.error("Unhandled error [%s] %s %s", ref, request.method, request.path, exc_info=exc)
+    try:
+        return render_template(
+            "error.html", code=500, title="Something went wrong", ref=ref,
+            message="Sorry, something unexpected happened. Nothing was lost. Please try again. "
+                    "If it keeps happening, tell the administrator and mention the reference code below.",
+        ), 500
+    except Exception:
+        return f"Something went wrong. Reference code: {ref}", 500
+
+
 @app.errorhandler(413)
 def too_large(_):
     return render_template(
@@ -180,6 +220,9 @@ def register():
 
         aff_values, aff_fields = parse_affiliation(f, user_type, errors)
         values.update(aff_values)
+        values["consent"] = f.get("consent") == "on"
+        if not values["consent"]:
+            errors["consent"] = "Please read and accept the Privacy Notice to create an account."
 
         if not username:
             errors["username"] = "Please choose a username."
@@ -255,6 +298,7 @@ def register():
                     save_profile(
                         uid,
                         {"user_type": user_type, "status": STATUS_PENDING,
+                         "consent_at": now_iso(),
                          "first_name": values["first_name"],
                          "middle_initial": values["middle_initial"] or None,
                          "surname": values["surname"],
@@ -366,6 +410,7 @@ def login():
                             )
                         else:
                             rate_reset(rl_key)
+                            wanted = session.get("next")
                             start_session(result.user, result.session, profile)
                             try:
                                 get_admin_client().table("users") \
@@ -378,7 +423,7 @@ def login():
                                 f"{profile.get('full_name') or profile.get('username')}!",
                                 "success",
                             )
-                            return redirect(url_for("dashboard"))
+                            return redirect(safe_next(wanted, url_for("dashboard")))
             except Exception as exc:
                 app.logger.exception("Login failed")
                 rate_hit(rl_key)
@@ -680,8 +725,23 @@ def reset_with_token(token):
 # ------------------------------------------------------------------ #
 TICKET_COLS = (
     "ticket_id, ticket_number, title, status, priority, created_at, due_at, "
-    "is_overdue, category_name, staff_name, requester_name, assigned_staff_id"
+    "is_overdue, is_response_late, category_name, staff_name, requester_name, assigned_staff_id"
 )
+
+
+def hotspots(db):
+    """Places with several unsolved tickets: the quickest way to spot an outage."""
+    rows = (
+        db.table("ticket_details").select("location, category_name")
+        .in_("status", list(ACTIVE_STATUSES)).limit(2000).execute()
+    ).data or []
+    groups = {}
+    for r in rows:
+        key = ((r.get("location") or "").strip().lower(), r["category_name"])
+        if key[0]:
+            groups.setdefault(key, [r["location"].strip(), r["category_name"], 0])[2] += 1
+    ranked = sorted((g_ for g_ in groups.values() if g_[2] >= 2), key=lambda x: -x[2])
+    return ranked[:5]
 
 
 @app.route("/dashboard")
@@ -720,7 +780,7 @@ def dashboard():
                 .is_("assigned_staff_id", "null").eq("status", "OPEN")
                 .limit(500).execute()
             ).data or []
-            month_start = datetime.now(PH_TZ).replace(
+            month_start = datetime.now(local_tz()).replace(
                 day=1, hour=0, minute=0, second=0, microsecond=0
             ).isoformat()
             done = (
@@ -734,8 +794,10 @@ def dashboard():
                 "overdue": sum(1 for r in mine if r.get("is_overdue")),
                 "unassigned": len(unassigned),
                 "resolved_month": len(done),
+                "late_response": sum(1 for r in mine if r.get("is_response_late")),
             }
             ctx["recent"] = mine[:6]
+            ctx["hotspots"] = hotspots(db)
 
         else:  # ADMIN
             users = fetch_users()
@@ -744,7 +806,7 @@ def dashboard():
                 .select("status, is_overdue, assigned_staff_id, resolved_at")
                 .limit(5000).execute()
             ).data or []
-            week_ago = datetime.now(PH_TZ) - timedelta(days=7)
+            week_ago = datetime.now(local_tz()) - timedelta(days=7)
 
             def resolved_recently(row):
                 ts = parse_ts(row.get("resolved_at"))
@@ -761,7 +823,23 @@ def dashboard():
                                   if t["status"] == "OPEN" and not t["assigned_staff_id"]),
                 "overdue": sum(1 for t in tickets if t.get("is_overdue")),
                 "resolved_week": sum(1 for t in tickets if resolved_recently(t)),
+                "on_duty": sum(1 for u in users if role_of(u) == ROLE_STAFF
+                               and status_of(u) == STATUS_ACTIVE and u.get("is_available", True)),
             }
+            ctx["hotspots"] = hotspots(db)
+            since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+            recent_created = (
+                db.table("ticket_details").select("created_at").gte("created_at", since).limit(5000).execute()
+            ).data or []
+            tz = local_tz()
+            counts_by_day = {}
+            for r in recent_created:
+                ts = parse_ts(r["created_at"])
+                if ts:
+                    counts_by_day[ts.astimezone(tz).date()] = counts_by_day.get(ts.astimezone(tz).date(), 0) + 1
+            today = datetime.now(tz).date()
+            ctx["trend"] = [((today - timedelta(days=i)).strftime("%b %d").replace(" 0", " "),
+                             counts_by_day.get(today - timedelta(days=i), 0)) for i in range(13, -1, -1)]
             ctx["pending"] = [u for u in users if status_of(u) == STATUS_PENDING][:5]
             ctx["recent"] = (
                 db.table("ticket_details").select(TICKET_COLS)
@@ -785,15 +863,38 @@ def logout():
 
 
 # ------------------------------------------------------------------ #
+#  Public pages                                                      #
+# ------------------------------------------------------------------ #
+@app.route("/privacy")
+def privacy():
+    return render_template("privacy.html")
+
+
+@app.route("/guide")
+def guide():
+    return render_template("guide.html")
+
+
+@app.route("/healthz")
+def healthz():
+    """For hosting services: answers 'ok' while the app is running."""
+    return "ok", 200, {"Content-Type": "text/plain"}
+
+
+# ------------------------------------------------------------------ #
 #  Feature modules                                                   #
 # ------------------------------------------------------------------ #
 from tickets import bp as tickets_bp      # noqa: E402
 from account import bp as account_bp      # noqa: E402
 from admin import bp as admin_bp          # noqa: E402
+from kb import bp as kb_bp                # noqa: E402
+from assets import bp as assets_bp        # noqa: E402
 
 app.register_blueprint(tickets_bp)
 app.register_blueprint(account_bp)
 app.register_blueprint(admin_bp)
+app.register_blueprint(kb_bp)
+app.register_blueprint(assets_bp)
 
 
 if __name__ == "__main__":

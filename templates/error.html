@@ -7,6 +7,7 @@
         <img src="{{ url_for('static', filename='img/mpc-logo.png') }}" alt="Marikina Polytechnic College seal">
         <h1>{{ title }}</h1>
         <p>{{ message }}</p>
+        {% if ref %}<p class="ref">Reference code: <strong>{{ ref }}</strong></p>{% endif %}
         <a class="btn btn-primary" href="{{ url_for('home') }}">Go to home</a>
     </div>
 </div>

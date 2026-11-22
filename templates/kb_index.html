@@ -1,0 +1,36 @@
+{% extends "app_base.html" %}
+{% block title %}Help Center{% endblock %}
+{% block page_title %}Help Center{% endblock %}
+{% block page %}
+<div class="page-head">
+    <div class="greeting" style="margin:0"><h2>Help Center</h2><p>Quick answers to common IT problems. Many are solved in a minute.</p></div>
+    <div class="actions">
+        <a class="btn btn-ghost" href="{{ url_for('guide') }}">How HelpDesk+ works</a>
+        {% if team %}<a class="btn btn-primary" href="{{ url_for('kb.new_article') }}">Write an article</a>{% endif %}
+    </div>
+</div>
+
+<form class="filters" method="GET" action="{{ url_for('kb.index') }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search for a problem, e.g. wifi, printer, password" aria-label="Search the Help Center">
+    <select name="category" aria-label="Category">
+        <option value="">All categories</option>
+        {% for id, name in cats.items() %}<option value="{{ id }}" {{ 'selected' if category == id|string }}>{{ name }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary btn-sm">Search</button>
+</form>
+
+{% if rows %}
+<ul class="kb-list">
+    {% for a in rows %}
+    <li>
+        <a href="{{ url_for('kb.view', article_id=a.article_id) }}"><strong>{{ a.title }}</strong></a>
+        <small>{{ cats.get(a.category_id, 'General') }}{% if not a.is_published %} &middot; <span class="pill st-assigned">Draft</span>{% endif %}
+            &middot; {{ a.views }} view{{ '' if a.views == 1 else 's' }} &middot; {{ a.helpful_yes }} found it helpful</small>
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<section class="panel"><p class="empty">No articles found. If you cannot find an answer,
+    {% if nav_user.role == 'REQUESTER' %}<a href="{{ url_for('tickets.new_ticket') }}">submit a ticket</a>{% else %}write the first article for this problem{% endif %}.</p></section>
+{% endif %}
+{% endblock %}

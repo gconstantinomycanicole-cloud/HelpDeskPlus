@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block body %}
+<nav class="site-nav">
+    <a class="brand" href="{{ url_for('home') }}">
+        <img src="{{ url_for('static', filename='img/mpc-logo.png') }}" alt="Marikina Polytechnic College seal">
+        <div><span class="brand-name">HelpDesk+</span><span class="brand-sub">IT Support Management System</span></div>
+    </a>
+    <div class="nav-actions">
+        {% include "_theme_toggle.html" %}
+        <a class="btn btn-ghost" href="{{ url_for('home') }}">Home</a>
+    </div>
+</nav>
+<main class="doc">
+    {% block doc %}{% endblock %}
+</main>
+<footer class="site-foot">&copy; {{ current_year }} Marikina Polytechnic College &middot;
+    <a href="{{ url_for('privacy') }}">Privacy Notice</a> &middot; <a href="{{ url_for('guide') }}">How it works</a></footer>
+{% endblock %}

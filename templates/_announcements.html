@@ -1,0 +1,6 @@
+{% for a in announcements %}
+<div class="banner banner-{{ a.severity|lower }}" role="status">
+    <strong>{{ a.title }}</strong>
+    <span>{{ a.message }}</span>
+</div>
+{% endfor %}

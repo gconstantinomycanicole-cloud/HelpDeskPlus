@@ -1,6 +1,6 @@
 {% extends "app_base.html" %}
 {% from "_admin_macros.html" import row_actions %}
-{% from "_ticket_macros.html" import status_badge, priority_badge %}
+{% from "_ticket_macros.html" import status_badge, priority_badge, bars %}
 {% block title %}Dashboard{% endblock %}
 {% block page_title %}Dashboard{% endblock %}
 
@@ -16,7 +16,7 @@
                 {% if show_requester %}<td>{{ t.requester_name }}</td>{% endif %}
                 <td>{{ priority_badge(t.priority) }}</td>
                 <td>{{ status_badge(t.status) }}</td>
-                <td>{{ t.due_at|dday }}{% if t.is_overdue %} <span class="pill pr-urgent">Overdue</span>{% endif %}</td>
+                <td>{{ t.due_at|dday }}{% if t.is_overdue %} <span class="pill pr-urgent">Overdue</span>{% elif t.is_response_late %} <span class="pill pr-high">Needs a response</span>{% endif %}</td>
             </tr>
         {% endfor %}
         </tbody>
@@ -24,6 +24,17 @@
 </div>
 {% else %}
     <p class="empty">Nothing to show yet.</p>
+{% endif %}
+{% endmacro %}
+
+{% macro hotspot_panel(items) %}
+{% if items %}
+<section class="panel" style="margin-bottom:16px">
+    <div class="panel-head"><h3>Hot spots right now</h3><small class="muted">Places with several unsolved tickets</small></div>
+    <ul class="hot-list">
+        {% for place, cat, n in items %}<li><strong>{{ place }}</strong><span>{{ cat }}</span><span class="pill pr-high">{{ n }} tickets</span></li>{% endfor %}
+    </ul>
+</section>
 {% endif %}
 {% endmacro %}
 
@@ -47,6 +58,7 @@
         <div class="panel-head">
             <h3>Recent tickets</h3>
             <div class="actions">
+                <a class="btn btn-sm btn-ghost" href="{{ url_for('kb.index') }}">Help Center</a>
                 <a class="btn btn-sm btn-ghost" href="{{ url_for('tickets.mine') }}">View all</a>
                 <a class="btn btn-sm btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>
             </div>
@@ -63,8 +75,9 @@
         <div class="stat"><a href="{{ url_for('tickets.assigned') }}"><div class="num">{{ counts.assigned }}</div><div class="lbl">Assigned to me</div></a></div>
         <div class="stat"><div class="num">{{ counts.progress }}</div><div class="lbl">In progress</div></div>
         <div class="stat {{ 'attention' if counts.unassigned }}"><a href="{{ url_for('tickets.queue') }}"><div class="num">{{ counts.unassigned }}</div><div class="lbl">Waiting in the queue</div></a></div>
-        <div class="stat {{ 'attention' if counts.overdue }}"><div class="num">{{ counts.overdue }}</div><div class="lbl">Overdue</div></div>
+        <div class="stat {{ 'attention' if counts.overdue or counts.late_response }}"><div class="num">{{ counts.overdue + counts.late_response }}</div><div class="lbl">Overdue or need a response</div></div>
     </section>
+    {{ hotspot_panel(hotspots) }}
     <section class="panel">
         <div class="panel-head">
             <h3>My active tickets</h3>
@@ -85,34 +98,38 @@
     <section class="stats" aria-label="More numbers">
         <div class="stat"><div class="num">{{ stats.resolved_week }}</div><div class="lbl">Resolved this week</div></div>
         <div class="stat"><div class="num">{{ stats.tickets }}</div><div class="lbl">Tickets in total</div></div>
-        <div class="stat"><div class="num">{{ stats.staff }}</div><div class="lbl">IT staff</div></div>
+        <div class="stat"><div class="num">{{ stats.on_duty }} / {{ stats.staff }}</div><div class="lbl">IT staff on duty</div></div>
         <div class="stat"><a href="{{ url_for('admin.users') }}"><div class="num">{{ stats.total }}</div><div class="lbl">Accounts</div></a></div>
     </section>
 
-    <section class="panel" style="margin-bottom:16px">
-        <div class="panel-head"><h3>Waiting for approval</h3>
-            <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.users', status='PENDING') }}">View all</a></div>
-        {% if pending %}
-        <div class="table-wrap">
-            <table class="table">
-                <thead><tr><th>Name</th><th>Type</th><th>Department</th><th>Email</th><th>Actions</th></tr></thead>
-                <tbody>
-                {% for u in pending %}
-                    <tr>
-                        <td><strong>{{ u.full_name }}</strong><small>@{{ u.username }}</small></td>
-                        <td>{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
-                        <td>{{ u.department or '-' }}<small>{{ u.year_level or '' }}</small></td>
-                        <td>{{ u.email }}</td>
-                        <td class="actions">{{ row_actions(u, url_for('dashboard'), session.user_id) }}</td>
-                    </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-            <p class="empty">No accounts are waiting for approval.</p>
-        {% endif %}
-    </section>
+    {{ hotspot_panel(hotspots) }}
+
+    <div class="panels" style="margin-bottom:16px">
+        <section class="panel">
+            <div class="panel-head"><h3>Waiting for approval</h3>
+                <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.users', status='PENDING') }}">View all</a></div>
+            {% if pending %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Name</th><th>Type</th><th>Actions</th></tr></thead>
+                    <tbody>
+                    {% for u in pending %}
+                        <tr>
+                            <td><strong>{{ u.full_name }}</strong><small>{{ u.department or u.email }}</small></td>
+                            <td>{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
+                            <td class="actions">{{ row_actions(u, url_for('dashboard'), session.user_id) }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}<p class="empty">No accounts are waiting for approval.</p>{% endif %}
+        </section>
+        <section class="panel">
+            <h3>New tickets, last 14 days</h3>
+            {{ bars(trend, (trend|map(attribute=1)|max) or 1) }}
+        </section>
+    </div>
 
     <section class="panel">
         <div class="panel-head"><h3>Latest tickets</h3>

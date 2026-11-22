@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 {% set ep = request.endpoint %}
+{% set role = nav_user.role %}
 <div class="app-shell">
     <aside class="sidebar">
         <a class="brand" href="{{ url_for('dashboard') }}">
@@ -13,31 +14,54 @@
 
         <nav class="side-nav" aria-label="Main">
             <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' }}">Dashboard</a>
-            {% if nav_user.role == 'ADMIN' %}
-                <a href="{{ url_for('tickets.queue') }}" class="{{ 'active' if ep in ('tickets.queue', 'tickets.detail') }}">All Tickets</a>
+
+            {% if role == 'REQUESTER' %}
+                <a href="{{ url_for('tickets.new_ticket') }}" class="{{ 'active' if ep == 'tickets.new_ticket' }}">Submit a Ticket</a>
+                <a href="{{ url_for('tickets.mine') }}" class="{{ 'active' if ep == 'tickets.mine' }}">My Tickets</a>
+            {% else %}
+                <p class="nav-title">Tickets</p>
+                <a href="{{ url_for('tickets.queue') }}" class="{{ 'active' if ep == 'tickets.queue' }}">{{ 'All Tickets' if role == 'ADMIN' else 'Ticket Queue' }}</a>
+                <a href="{{ url_for('tickets.assigned') }}" class="{{ 'active' if ep == 'tickets.assigned' }}">Assigned to me</a>
+                <a href="{{ url_for('tickets.log_ticket') }}" class="{{ 'active' if ep == 'tickets.log_ticket' }}">Log a Ticket</a>
+                <p class="nav-title">Campus</p>
+                <a href="{{ url_for('assets.index') }}" class="{{ 'active' if ep and ep.startswith('assets.') }}">Equipment</a>
+            {% endif %}
+            <a href="{{ url_for('kb.index') }}" class="{{ 'active' if ep and ep.startswith('kb.') }}">Help Center</a>
+
+            {% if role == 'ADMIN' %}
+                <p class="nav-title">Administration</p>
                 <a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep in ('admin.users', 'admin.user_edit') }}">Manage Users</a>
                 <a href="{{ url_for('admin.staff_new') }}" class="{{ 'active' if ep == 'admin.staff_new' }}">Create IT Staff</a>
                 <a href="{{ url_for('admin.categories') }}" class="{{ 'active' if ep == 'admin.categories' }}">Categories</a>
+                <a href="{{ url_for('admin.announcements') }}" class="{{ 'active' if ep == 'admin.announcements' }}">Announcements</a>
                 <a href="{{ url_for('admin.reports') }}" class="{{ 'active' if ep == 'admin.reports' }}">Reports</a>
                 <a href="{{ url_for('admin.settings') }}" class="{{ 'active' if ep == 'admin.settings' }}">System Settings</a>
+                <a href="{{ url_for('admin.health') }}" class="{{ 'active' if ep == 'admin.health' }}">System Health</a>
                 <a href="{{ url_for('admin.audit_log') }}" class="{{ 'active' if ep == 'admin.audit_log' }}">Activity Log</a>
-            {% elif nav_user.role == 'STAFF' %}
-                <a href="{{ url_for('tickets.queue') }}" class="{{ 'active' if ep == 'tickets.queue' }}">Ticket Queue</a>
-                <a href="{{ url_for('tickets.assigned') }}" class="{{ 'active' if ep == 'tickets.assigned' }}">Assigned Tickets</a>
-            {% else %}
-                <a href="{{ url_for('tickets.new_ticket') }}" class="{{ 'active' if ep == 'tickets.new_ticket' }}">Submit a Ticket</a>
-                <a href="{{ url_for('tickets.mine') }}" class="{{ 'active' if ep == 'tickets.mine' }}">My Tickets</a>
             {% endif %}
+
+            <p class="nav-title">Account</p>
             <a href="{{ url_for('account.profile') }}" class="{{ 'active' if ep in ('account.profile', 'account.password') }}">Profile Settings</a>
+            <a href="{{ url_for('guide') }}">How it works</a>
         </nav>
 
-        <p class="side-foot">&copy; {{ current_year }} Marikina Polytechnic College</p>
+        <p class="side-foot">&copy; {{ current_year }} Marikina Polytechnic College &middot; <a href="{{ url_for('privacy') }}">Privacy</a></p>
     </aside>
 
     <div class="content">
         <header class="topbar">
             <h1>{% block page_title %}{% endblock %}</h1>
             <div class="user-chip">
+                {% if role == 'STAFF' %}
+                <form method="POST" action="{{ url_for('account.availability') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+                    {% set on_duty = g.profile.is_available if g.profile.is_available is not none else true %}
+                    <button type="submit" class="duty {{ 'on' if on_duty else 'off' }}" title="{{ 'You get new tickets automatically. Click to go away.' if on_duty else 'You are away: no automatic tickets. Click to go on duty.' }}">
+                        <span class="dot"></span>{{ 'On duty' if on_duty else 'Away' }}
+                    </button>
+                </form>
+                {% endif %}
                 <a class="bell" href="{{ url_for('account.notifications') }}" aria-label="Notifications{% if nav_user.unread %} ({{ nav_user.unread }} unread){% endif %}" title="Notifications">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
                     {% if nav_user.unread %}<span class="bell-count">{{ nav_user.unread if nav_user.unread < 99 else '99+' }}</span>{% endif %}
@@ -48,7 +72,7 @@
                     <span class="badge">{{ nav_user.role_label }}</span>
                 </a>
                 <div class="avatar" aria-hidden="true">{{ nav_user.initials }}</div>
-                <form method="POST" action="{{ url_for('logout') }}">
+                <form method="POST" action="{{ url_for('logout') }}" data-confirm="Do you want to log out of HelpDesk+?" data-confirm-label="Log out" data-confirm-title="Log out?">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-danger">Log Out</button>
                 </form>
@@ -56,6 +80,7 @@
         </header>
 
         <main class="page">
+            {% include "_announcements.html" %}
             {% include "_flash.html" %}
             {% block page %}{% endblock %}
         </main>

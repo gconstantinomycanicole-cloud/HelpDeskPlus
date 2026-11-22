@@ -1,8 +1,8 @@
-"""Tickets: submit, list, queue, accept, assign, update, comment, close, reopen."""
+"""Tickets: submit, list, queue, smart assignment, update, comment, close, reopen."""
 from datetime import datetime, timedelta, timezone
 
 from flask import (
-    Blueprint, abort, current_app, flash, g, redirect, render_template,
+    Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template,
     request, session, url_for,
 )
 
@@ -12,7 +12,8 @@ bp = Blueprint("tickets", __name__)
 
 LIST_COLS = (
     "ticket_id, ticket_number, title, status, priority, created_at, due_at, "
-    "is_overdue, category_name, requester_name, staff_name, assigned_staff_id"
+    "is_overdue, is_response_late, category_name, requester_name, staff_name, "
+    "assigned_staff_id, asset_tag"
 )
 ACTION_LABELS = {
     "CREATED": "Ticket submitted", "ACCEPTED": "Accepted by technician",
@@ -20,6 +21,41 @@ ACTION_LABELS = {
     "PRIORITY_CHANGE": "Priority changed", "NOTE": "Progress note",
     "REOPENED": "Re-opened by requester", "CLOSED": "Closed",
 }
+
+# One-tap suggested replies (they fill the message box; the person can still edit them).
+QUICK_REPLIES = {
+    ROLE_REQUESTER: [
+        "Thank you! I will wait for your update.",
+        "The problem is still happening.",
+        "I tried that, but it did not help.",
+        "It is working now. Thank you!",
+        "I am at the location now. You can come by.",
+        "Please come by in the afternoon.",
+    ],
+    ROLE_STAFF: [
+        "Got it. I am working on this now.",
+        "I am on my way to your location.",
+        "Could you share more details, like the exact error message?",
+        "Please restart the device and tell me if it helps.",
+        "I need a bit more time. I will update you soon.",
+        "Is the device available for me to check today?",
+        "Fixed. Please test it and confirm.",
+    ],
+    ROLE_ADMIN: [
+        "Thanks for reporting. We are looking into it.",
+        "Assigned. Please prioritize this.",
+        "Please update the status when you have news.",
+        "This is a known issue. We will post an update soon.",
+    ],
+}
+QUICK_NOTES = [
+    "Restarted the device and it is working normally.",
+    "Replaced the faulty part and tested it.",
+    "Reinstalled the software and tested it.",
+    "Reset the password and informed the user.",
+    "Waiting for the requester to give more details.",
+    "Needs a replacement part. Requested from the supplier.",
+]
 
 
 # ------------------------------------------------------------------ #
@@ -37,6 +73,11 @@ def clean_multiline(raw):
     return text
 
 
+def fix_text(raw):
+    """Tidy a free-text field and start it with a capital letter."""
+    return cap_first_ml(clean_multiline(raw))
+
+
 def load_ticket(ticket_id):
     rows = (
         db().table("ticket_details").select("*")
@@ -50,8 +91,7 @@ def require_ticket(ticket_id):
     ticket = load_ticket(ticket_id)
     if not ticket:
         abort(404)
-    role = role_of(g.profile)
-    if role == ROLE_REQUESTER and ticket["requester_id"] != g.profile["user_id"]:
+    if role_of(g.profile) == ROLE_REQUESTER and ticket["requester_id"] != g.profile["user_id"]:
         abort(404)  # do not reveal that the ticket exists
     return ticket
 
@@ -66,8 +106,9 @@ def allowed_statuses(role, ticket, uid):
         return options
     if role == ROLE_STAFF and assigned == uid:
         return {
-            "ASSIGNED": ["IN PROGRESS", "RESOLVED"],
-            "IN PROGRESS": ["RESOLVED", "ASSIGNED"],
+            "ASSIGNED": ["IN PROGRESS", "ON HOLD", "RESOLVED"],
+            "IN PROGRESS": ["RESOLVED", "ON HOLD", "ASSIGNED"],
+            "ON HOLD": ["IN PROGRESS"],
             "RESOLVED": ["IN PROGRESS"],
         }.get(status, [])
     return []
@@ -78,12 +119,35 @@ def first_response(ticket, updates):
         updates["first_response_at"] = now_iso()
 
 
+def hold_extension(ticket):
+    """When work resumes after ON HOLD, the target time moves by the time spent waiting."""
+    if not ticket.get("due_at"):
+        return None
+    last = (
+        db().table("ticket_history").select("updated_at")
+        .eq("ticket_id", ticket["ticket_id"]).eq("new_status", "ON HOLD")
+        .order("updated_at", desc=True).limit(1).execute()
+    ).data or []
+    started, due = (parse_ts(last[0]["updated_at"]) if last else None), parse_ts(ticket["due_at"])
+    if not started or not due:
+        return None
+    return (due + (datetime.now(timezone.utc) - started)).isoformat()
+
+
 def back(ticket_id):
     return redirect(url_for("tickets.detail", ticket_id=ticket_id))
 
 
 def actor_name():
     return g.profile.get("full_name") or g.profile.get("username")
+
+
+def find_asset(tag):
+    rows = db().table("assets").select("*").ilike("asset_tag", tag).limit(5).execute().data or []
+    for row in rows:
+        if (row.get("asset_tag") or "").upper() == tag.upper():
+            return row
+    return None
 
 
 # ------------------------------------------------------------------ #
@@ -132,7 +196,7 @@ def render_list(scope, heading, subtitle, default_assign="all"):
     if f["q"]:
         s = f["q"]
         query = query.or_(
-            f"ticket_number.ilike.%{s}%,title.ilike.%{s}%,requester_name.ilike.%{s}%"
+            f"ticket_number.ilike.%{s}%,title.ilike.%{s}%,requester_name.ilike.%{s}%,asset_tag.ilike.%{s}%"
         )
 
     if scope == "mine":
@@ -148,10 +212,7 @@ def render_list(scope, heading, subtitle, default_assign="all"):
         total = offset + len(rows)
     pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
 
-    base_args = {
-        k: v for k, v in f.items()
-        if k != "page" and v not in ("", False, None)
-    }
+    base_args = {k: v for k, v in f.items() if k != "page" and v not in ("", False, None)}
     if base_args.get("overdue"):
         base_args["overdue"] = "1"
 
@@ -176,19 +237,123 @@ def queue():
         return render_list("queue", "All Tickets",
                            "Review, assign and follow every ticket.", "all")
     return render_list("queue", "Ticket Queue",
-                       "Pick up new tickets. Oldest deadline first.", "unassigned")
+                       "Pick up new tickets. Earliest deadline first.", "unassigned")
 
 
 @bp.route("/assigned")
 @role_required(ROLE_STAFF, ROLE_ADMIN)
 def assigned():
-    return render_list("assigned", "Assigned Tickets",
-                       "Tickets assigned to you.", "all")
+    return render_list("assigned", "Assigned Tickets", "Tickets assigned to you.", "all")
 
 
 # ------------------------------------------------------------------ #
-#  Submit a ticket                                                   #
+#  Submitting a ticket                                               #
 # ------------------------------------------------------------------ #
+def parse_ticket_form(form, category_map):
+    errors = {}
+    title = cap_first(form.get("title", ""))
+    description = fix_text(form.get("description", ""))
+    priority = form.get("priority", "").upper()
+    category = form.get("category_id", "")
+    tag = form.get("asset_tag", "").strip().upper()
+    asset = None
+    if tag:
+        if not TAG_RE.match(tag):
+            errors["asset_tag"] = "Asset tags use letters, numbers and - . / only."
+        else:
+            asset = find_asset(tag)
+            if not asset:
+                errors["asset_tag"] = ("We could not find that asset tag. Check the label "
+                                       "on the equipment, or leave this empty.")
+    location = cap_first(form.get("location", ""))
+    if not location and asset and asset.get("location"):
+        location = asset["location"]
+
+    values = {"title": title, "location": location, "description": description,
+              "priority": priority, "category_id": category, "asset_tag": tag}
+    check_text(errors, "title", title, "ticket title", 5, 120)
+    check_text(errors, "location", location, "location", 2, 120)
+    check_text(errors, "description", description, "description", 10, 4000)
+    if category not in category_map:
+        errors["category_id"] = "Please select a category."
+    if priority not in PRIORITIES:
+        errors["priority"] = "Please select a priority."
+    return values, errors, asset
+
+
+def check_outage(row):
+    """Several people reporting the same problem in the same place = probably an outage."""
+    try:
+        threshold = max(int(get_settings().get("outage_threshold", "3")), 2)
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        place = (row["location"] or "").replace("%", "").replace("_", " ")
+        same = (
+            db().table("tickets").select("ticket_id")
+            .eq("category_id", row["category_id"]).ilike("location", place)
+            .gte("created_at", since).in_("status", list(ACTIVE_STATUSES))
+            .limit(100).execute()
+        ).data or []
+        if len(same) == threshold:
+            notify_roles(
+                [ROLE_ADMIN, ROLE_STAFF], "Possible outage",
+                f"{threshold} people reported the same kind of problem at "
+                f"{row['location']} in the last 24 hours. Please check it.",
+                row["ticket_id"],
+            )
+    except Exception:
+        current_app.logger.exception("Outage check failed")
+
+
+def create_ticket(requester_id, created_by, source, values, asset):
+    """Insert the ticket, then assign it automatically if that is switched on."""
+    now = datetime.now(timezone.utc)
+    row = db().table("tickets").insert({
+        "requester_id": requester_id, "created_by": created_by, "source": source,
+        "category_id": int(values["category_id"]), "title": values["title"],
+        "description": values["description"], "location": values["location"],
+        "priority": values["priority"],
+        "due_at": (now + timedelta(hours=sla_hours(values["priority"]))).isoformat(),
+        "response_due_at": (now + timedelta(hours=response_hours(values["priority"]))).isoformat(),
+        "asset_id": asset["asset_id"] if asset else None,
+    }).execute().data[0]
+    ticket_id, number = row["ticket_id"], row["ticket_number"]
+
+    note = "Ticket submitted" if source == "WEB" else f"Ticket logged by IT staff ({SOURCES[source].lower()})"
+    record_history(ticket_id, created_by, "CREATED", None, "OPEN", note)
+
+    assigned_to = None
+    try:
+        if setting_on("auto_assign"):
+            tech = pick_technician(int(values["category_id"]))
+            if tech:
+                db().table("tickets").update(
+                    {"assigned_staff_id": tech["user_id"], "status": "ASSIGNED"}
+                ).eq("ticket_id", ticket_id).execute()
+                record_history(ticket_id, None, "ASSIGNED", "OPEN", "ASSIGNED",
+                               f"Automatically assigned to {tech['full_name']} "
+                               f"(available and least busy)")
+                notify_user(tech["user_id"], f"Ticket {number} assigned to you",
+                            f"\"{values['title']}\" ({PRIORITIES[values['priority']]} priority) "
+                            f"was assigned to you automatically.", ticket_id)
+                assigned_to = tech
+    except Exception:
+        current_app.logger.exception("Automatic assignment failed")
+
+    if not assigned_to:
+        notify_roles([ROLE_STAFF, ROLE_ADMIN], f"New ticket {number}",
+                     f"{values['title']} ({PRIORITIES[values['priority']]} priority)", ticket_id)
+    msg = f"We received your ticket \"{values['title']}\"."
+    if assigned_to:
+        msg += f" {assigned_to['full_name']} has been assigned to help you."
+    notify_user(requester_id, f"Ticket {number} received", msg + " You will be updated here and by email.", ticket_id)
+    check_outage({**row, "location": values["location"], "category_id": int(values["category_id"])})
+    return row
+
+
+def priority_options():
+    return {k: f"{v} - {PRIORITY_HELP[k]}" for k, v in PRIORITIES.items()}
+
+
 @bp.route("/tickets/new", methods=["GET", "POST"])
 @role_required(ROLE_REQUESTER)
 def new_ticket():
@@ -197,24 +362,17 @@ def new_ticket():
     errors, values = {}, {}
     uid = g.profile["user_id"]
 
+    if request.method == "GET" and request.args.get("asset"):
+        tag = request.args["asset"].strip().upper()
+        asset = find_asset(tag) if TAG_RE.match(tag) else None
+        if asset:
+            values = {"asset_tag": asset["asset_tag"], "location": asset.get("location") or ""}
+            flash(f"Reporting a problem with {asset['name']} ({asset['asset_tag']}).", "info")
+        else:
+            flash("That QR label is not registered. You can still describe the problem below.", "error")
+
     if request.method == "POST":
-        f = request.form
-        title = cap_first(f.get("title", ""))
-        location = cap_first(f.get("location", ""))
-        description = clean_multiline(f.get("description", ""))
-        priority = f.get("priority", "").upper()
-        category = f.get("category_id", "")
-        values = {"title": title, "location": location, "description": description,
-                  "priority": priority, "category_id": category}
-
-        check_text(errors, "title", title, "ticket title", 5, 120)
-        check_text(errors, "location", location, "location", 2, 120)
-        check_text(errors, "description", description, "description", 10, 4000)
-        if category not in category_map:
-            errors["category_id"] = "Please select a category."
-        if priority not in PRIORITIES:
-            errors["priority"] = "Please select a priority."
-
+        values, errors, asset = parse_ticket_form(request.form, category_map)
         if not errors:
             since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
             recent = (
@@ -222,42 +380,100 @@ def new_ticket():
                 .eq("requester_id", uid).gte("created_at", since).execute()
             ).data or []
             if len(recent) >= 10:
-                errors["form"] = (
-                    "You have submitted many tickets in the last hour. "
-                    "Please wait a while before sending another."
-                )
-
+                errors["form"] = ("You have submitted many tickets in the last hour. "
+                                  "Please wait a while before sending another.")
         if not errors:
             try:
-                due = datetime.now(timezone.utc) + timedelta(hours=sla_hours(priority))
-                row = db().table("tickets").insert({
-                    "requester_id": uid, "category_id": int(category),
-                    "title": title, "description": description,
-                    "location": location, "priority": priority,
-                    "due_at": due.isoformat(),
-                }).execute().data[0]
-                record_history(row["ticket_id"], uid, "CREATED", None, "OPEN",
-                               "Ticket submitted")
-                number = row["ticket_number"]
-                notify_roles(
-                    [ROLE_STAFF, ROLE_ADMIN], f"New ticket {number}",
-                    f"{title} ({PRIORITIES[priority]} priority)", row["ticket_id"],
-                )
-                notify_user(
-                    uid, f"Ticket {number} received",
-                    f"We received your ticket \"{title}\". You will be updated "
-                    f"here and by email as it moves forward.", row["ticket_id"],
-                )
-                flash(f"Ticket {number} was submitted. Keep this number for reference.",
-                      "success")
+                row = create_ticket(uid, uid, "WEB", values, asset)
+                flash(f"Ticket {row['ticket_number']} was submitted. Keep this number for reference.", "success")
                 return back(row["ticket_id"])
             except Exception:
                 current_app.logger.exception("Ticket creation failed")
-                errors["form"] = "Could not submit your ticket. Please try again."
+                errors["form"] = ("Could not submit your ticket. Please try again, "
+                                  "or tell the IT office if it keeps happening.")
 
     return render_template(
         "ticket_new.html", errors=errors, values=values, category_map=category_map,
+        priority_options=priority_options(), behalf=None,
     )
+
+
+@bp.route("/tickets/log", methods=["GET", "POST"])
+@role_required(ROLE_STAFF, ROLE_ADMIN)
+def log_ticket():
+    """Staff / admin log a ticket for someone who walked in or phoned."""
+    categories = list_categories()
+    category_map = {str(c["category_id"]): c["category_name"] for c in categories}
+    errors, values, results = {}, {}, []
+    q = clean_search(request.args.get("q", ""))
+    for_id = request.values.get("for", "")
+    requester = None
+
+    if for_id:
+        person = load_profile(for_id)
+        if person and status_of(person) == STATUS_ACTIVE and role_of(person) == ROLE_REQUESTER:
+            requester = person
+        else:
+            flash("That person cannot have tickets logged for them.", "error")
+    if not requester and q:
+        like = q.replace("%", "")
+        results = (
+            db().table("users").select("user_id, full_name, username, email, id_number, department")
+            .eq("status", STATUS_ACTIVE).eq("role", ROLE_REQUESTER)
+            .or_(f"full_name.ilike.%{like}%,username.ilike.%{like}%,email.ilike.%{like}%,id_number.ilike.%{like}%")
+            .order("full_name").limit(15).execute()
+        ).data or []
+
+    if request.method == "POST" and requester:
+        values, errors, asset = parse_ticket_form(request.form, category_map)
+        source = request.form.get("source", "").upper()
+        if source not in ("WALK_IN", "PHONE", "OTHER"):
+            errors["source"] = "Choose how the request was received."
+        values["source"] = source
+        if not errors:
+            try:
+                row = create_ticket(requester["user_id"], g.profile["user_id"], source, values, asset)
+                flash(f"Ticket {row['ticket_number']} was logged for {requester['full_name']}.", "success")
+                return back(row["ticket_id"])
+            except Exception:
+                current_app.logger.exception("Logging ticket failed")
+                errors["form"] = "Could not log the ticket. Please try again."
+
+    return render_template(
+        "ticket_log.html", errors=errors, values=values, category_map=category_map,
+        priority_options=priority_options(), requester=requester, results=results, q=q,
+        sources={k: v for k, v in SOURCES.items() if k != "WEB"},
+    )
+
+
+@bp.route("/tickets/similar")
+@login_required
+def similar():
+    """How many people already reported the same kind of problem in the same place?
+    (Only a number is returned. Other people's tickets stay private.)"""
+    category, place = request.args.get("category", ""), request.args.get("location", "").strip()
+    if not category.isdigit() or len(place) < 2:
+        return jsonify(count=0)
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    rows = (
+        db().table("tickets").select("ticket_id").eq("category_id", int(category))
+        .ilike("location", place.replace("%", "").replace("_", " "))
+        .gte("created_at", since).in_("status", list(ACTIVE_STATUSES)).limit(50).execute()
+    ).data or []
+    return jsonify(count=len(rows))
+
+
+@bp.route("/r/<tag>")
+@login_required
+def scan(tag):
+    """Target of the QR labels stuck on equipment."""
+    asset = find_asset(tag.upper()) if TAG_RE.match(tag) else None
+    if not asset:
+        flash("That equipment label is not registered in HelpDesk+.", "error")
+        return redirect(url_for("dashboard"))
+    if role_of(g.profile) == ROLE_REQUESTER:
+        return redirect(url_for("tickets.new_ticket", asset=asset["asset_tag"]))
+    return redirect(url_for("assets.detail", asset_id=asset["asset_id"]))
 
 
 # ------------------------------------------------------------------ #
@@ -283,9 +499,7 @@ def detail(ticket_id):
         comment_query = comment_query.eq("is_internal", False)
     comments = comment_query.execute().data or []
 
-    people = names_for(
-        [h["updated_by"] for h in history] + [c["author_id"] for c in comments]
-    )
+    people = names_for([h["updated_by"] for h in history] + [c["author_id"] for c in comments])
     status_options = allowed_statuses(role, ticket, uid)
     closed = ticket["status"] == "CLOSED"
 
@@ -296,6 +510,7 @@ def detail(ticket_id):
             staff.append({"user_id": uid, "full_name": g.profile.get("full_name") or "Me",
                           "username": g.profile.get("username")})
 
+    answered = hours_between(ticket["created_at"], ticket.get("first_response_at"))
     return render_template(
         "ticket_detail.html", t=ticket, history=history, comments=comments,
         people=people, role=role, is_team=is_team, status_options=status_options,
@@ -305,6 +520,8 @@ def detail(ticket_id):
         can_comment=not (role == ROLE_REQUESTER and closed),
         can_confirm=role == ROLE_REQUESTER and ticket["status"] == "RESOLVED",
         staff=staff, action_labels=ACTION_LABELS,
+        quick_replies=QUICK_REPLIES.get(role, []), quick_notes=QUICK_NOTES,
+        answered_in=fmt_hours(answered) if answered is not None else None,
     )
 
 
@@ -313,6 +530,7 @@ def detail(ticket_id):
 # ------------------------------------------------------------------ #
 @bp.route("/ticket/<int:ticket_id>/accept", methods=["POST"])
 @role_required(ROLE_STAFF, ROLE_ADMIN)
+@guarded
 def accept(ticket_id):
     ticket = require_ticket(ticket_id)
     uid = g.profile["user_id"]
@@ -330,19 +548,16 @@ def accept(ticket_id):
         flash("Someone else just accepted this ticket.", "error")
         return back(ticket_id)
 
-    record_history(ticket_id, uid, "ACCEPTED", "OPEN", "ASSIGNED",
-                   f"Accepted by {actor_name()}")
-    notify_user(
-        ticket["requester_id"], f"Ticket {ticket['ticket_number']} was accepted",
-        f"{actor_name()} accepted your ticket \"{ticket['title']}\" and will work on it.",
-        ticket_id,
-    )
+    record_history(ticket_id, uid, "ACCEPTED", "OPEN", "ASSIGNED", f"Accepted by {actor_name()}")
+    notify_user(ticket["requester_id"], f"Ticket {ticket['ticket_number']} was accepted",
+                f"{actor_name()} accepted your ticket \"{ticket['title']}\" and will work on it.", ticket_id)
     flash("You accepted this ticket. Update its status as you work on it.", "success")
     return back(ticket_id)
 
 
 @bp.route("/ticket/<int:ticket_id>/assign", methods=["POST"])
 @role_required(ROLE_ADMIN)
+@guarded
 def assign(ticket_id):
     ticket = require_ticket(ticket_id)
     uid = g.profile["user_id"]
@@ -371,8 +586,8 @@ def assign(ticket_id):
     audit(uid, "TICKET_ASSIGNED", "ticket", ticket_id, to=name)
     if staff_id != uid:
         notify_user(staff_id, f"Ticket {ticket['ticket_number']} assigned to you",
-                    f"\"{ticket['title']}\" ({PRIORITIES[ticket['priority']]} priority) "
-                    f"needs your attention.", ticket_id)
+                    f"\"{ticket['title']}\" ({PRIORITIES[ticket['priority']]} priority) needs your attention.",
+                    ticket_id)
     notify_user(ticket["requester_id"], f"Ticket {ticket['ticket_number']} was assigned",
                 f"{name} is now handling your ticket \"{ticket['title']}\".", ticket_id)
     flash(f"Ticket assigned to {name}.", "success")
@@ -381,6 +596,7 @@ def assign(ticket_id):
 
 @bp.route("/ticket/<int:ticket_id>/status", methods=["POST"])
 @role_required(ROLE_STAFF, ROLE_ADMIN)
+@guarded
 def update_status(ticket_id):
     ticket = require_ticket(ticket_id)
     role = role_of(g.profile)
@@ -396,7 +612,7 @@ def update_status(ticket_id):
 
     new_status = request.form.get("status", "").upper() or ticket["status"]
     priority = request.form.get("priority", "").upper() or ticket["priority"]
-    notes = clean_multiline(request.form.get("notes", ""))
+    notes = fix_text(request.form.get("notes", ""))
 
     if new_status != ticket["status"] and new_status not in options:
         flash("That status change is not allowed from the current status.", "error")
@@ -409,6 +625,9 @@ def update_status(ticket_id):
         return back(ticket_id)
     if new_status == "RESOLVED" and ticket["status"] != "RESOLVED" and len(notes) < 10:
         flash("Please describe how the problem was resolved (at least 10 characters).", "error")
+        return back(ticket_id)
+    if new_status == "ON HOLD" and ticket["status"] != "ON HOLD" and len(notes) < 5:
+        flash("Please say what you are waiting for (it is shown to the requester).", "error")
         return back(ticket_id)
 
     status_changed = new_status != ticket["status"]
@@ -423,6 +642,10 @@ def update_status(ticket_id):
         updates["status"] = new_status
         if new_status == "RESOLVED":
             updates["resolution_notes"] = notes
+        if ticket["status"] == "ON HOLD" and new_status in ("IN PROGRESS", "ASSIGNED"):
+            moved = hold_extension(ticket)
+            if moved:
+                updates["due_at"] = moved
     if priority_changed:
         updates["priority"] = priority
         created = parse_ts(ticket["created_at"])
@@ -431,12 +654,10 @@ def update_status(ticket_id):
     db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
 
     if status_changed:
-        record_history(ticket_id, uid, "STATUS_CHANGE", ticket["status"], new_status,
-                       notes or None)
+        record_history(ticket_id, uid, "STATUS_CHANGE", ticket["status"], new_status, notes or None)
     if priority_changed:
         record_history(ticket_id, uid, "PRIORITY_CHANGE", None, None,
-                       f"Priority changed from {PRIORITIES[ticket['priority']]} "
-                       f"to {PRIORITIES[priority]}")
+                       f"Priority changed from {PRIORITIES[ticket['priority']]} to {PRIORITIES[priority]}")
     if notes and not status_changed:
         record_history(ticket_id, uid, "NOTE", ticket["status"], ticket["status"], notes)
 
@@ -445,11 +666,12 @@ def update_status(ticket_id):
         text = f"Your ticket \"{ticket['title']}\" is now {label.lower()}."
         if new_status == "RESOLVED":
             text += " Please confirm that it is solved, or re-open it if the problem continues."
+        elif new_status == "ON HOLD":
+            text += f" We are waiting for you: {notes[:200]}"
         elif notes:
             text += f" Note from {actor_name()}: {notes[:200]}"
-        notify_user(ticket["requester_id"],
-                    f"Ticket {ticket['ticket_number']}: {label}", text, ticket_id,
-                    email=new_status in ("RESOLVED", "CLOSED", "IN PROGRESS"))
+        notify_user(ticket["requester_id"], f"Ticket {ticket['ticket_number']}: {label}", text, ticket_id,
+                    email=new_status in ("RESOLVED", "CLOSED", "IN PROGRESS", "ON HOLD"))
     elif notes:
         notify_user(ticket["requester_id"], f"Update on {ticket['ticket_number']}",
                     f"{actor_name()}: {notes[:200]}", ticket_id, email=False)
@@ -459,12 +681,13 @@ def update_status(ticket_id):
 
 @bp.route("/ticket/<int:ticket_id>/comment", methods=["POST"])
 @login_required
+@guarded
 def add_comment(ticket_id):
     ticket = require_ticket(ticket_id)
     role = role_of(g.profile)
     uid = g.profile["user_id"]
     is_team = role in (ROLE_STAFF, ROLE_ADMIN)
-    body = clean_multiline(request.form.get("body", ""))
+    body = fix_text(request.form.get("body", ""))
     internal = is_team and request.form.get("internal") == "on"
 
     if role == ROLE_REQUESTER and ticket["status"] == "CLOSED":
@@ -478,11 +701,20 @@ def add_comment(ticket_id):
         "ticket_id": ticket_id, "author_id": uid, "body": body, "is_internal": internal,
     }).execute()
 
-    if is_team and ticket["assigned_staff_id"] in (None, uid):
-        updates = {}
+    updates = {}
+    if is_team and ticket["assigned_staff_id"] in (None, uid) and not internal:
         first_response(ticket, updates)
-        if updates:
-            db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
+
+    # A reply from the requester ends the waiting time.
+    if role == ROLE_REQUESTER and ticket["status"] == "ON HOLD":
+        updates["status"] = "IN PROGRESS"
+        moved = hold_extension(ticket)
+        if moved:
+            updates["due_at"] = moved
+        record_history(ticket_id, uid, "STATUS_CHANGE", "ON HOLD", "IN PROGRESS",
+                       "The requester replied, so work continues")
+    if updates:
+        db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
 
     if internal:
         pass  # internal notes never notify the requester
@@ -492,17 +724,17 @@ def add_comment(ticket_id):
     else:
         text = f"{actor_name()} replied: {body[:200]}"
         if ticket["assigned_staff_id"]:
-            notify_user(ticket["assigned_staff_id"],
-                        f"Reply on {ticket['ticket_number']}", text, ticket_id, email=False)
+            notify_user(ticket["assigned_staff_id"], f"Reply on {ticket['ticket_number']}",
+                        text, ticket_id, email=False)
         else:
-            notify_roles([ROLE_STAFF, ROLE_ADMIN], f"Reply on {ticket['ticket_number']}",
-                         text, ticket_id)
+            notify_roles([ROLE_STAFF, ROLE_ADMIN], f"Reply on {ticket['ticket_number']}", text, ticket_id)
     flash("Your message was added.", "success")
     return back(ticket_id)
 
 
 @bp.route("/ticket/<int:ticket_id>/close", methods=["POST"])
 @role_required(ROLE_REQUESTER)
+@guarded
 def close_ticket(ticket_id):
     ticket = require_ticket(ticket_id)
     uid = g.profile["user_id"]
@@ -511,7 +743,7 @@ def close_ticket(ticket_id):
         return back(ticket_id)
 
     rating = request.form.get("rating", "")
-    feedback = clean_multiline(request.form.get("feedback", ""))
+    feedback = fix_text(request.form.get("feedback", ""))
     updates = {"status": "CLOSED"}
     if rating:
         if rating not in ("1", "2", "3", "4", "5"):
@@ -528,18 +760,18 @@ def close_ticket(ticket_id):
     if ticket["assigned_staff_id"]:
         extra = f" Rating: {rating}/5." if rating else ""
         notify_user(ticket["assigned_staff_id"], f"Ticket {ticket['ticket_number']} closed",
-                    f"The requester confirmed the problem is solved.{extra}",
-                    ticket_id, email=False)
+                    f"The requester confirmed the problem is solved.{extra}", ticket_id, email=False)
     flash("Thank you. The ticket is now closed.", "success")
     return back(ticket_id)
 
 
 @bp.route("/ticket/<int:ticket_id>/reopen", methods=["POST"])
 @role_required(ROLE_REQUESTER)
+@guarded
 def reopen(ticket_id):
     ticket = require_ticket(ticket_id)
     uid = g.profile["user_id"]
-    reason = clean_multiline(request.form.get("reason", ""))
+    reason = fix_text(request.form.get("reason", ""))
     if ticket["status"] != "RESOLVED":
         flash("Only a resolved ticket can be re-opened.", "error")
         return back(ticket_id)
@@ -552,10 +784,8 @@ def reopen(ticket_id):
     record_history(ticket_id, uid, "REOPENED", "RESOLVED", new_status, reason)
     text = f"The requester re-opened it: {reason[:200]}"
     if ticket["assigned_staff_id"]:
-        notify_user(ticket["assigned_staff_id"],
-                    f"Ticket {ticket['ticket_number']} re-opened", text, ticket_id)
+        notify_user(ticket["assigned_staff_id"], f"Ticket {ticket['ticket_number']} re-opened", text, ticket_id)
     else:
-        notify_roles([ROLE_STAFF, ROLE_ADMIN],
-                     f"Ticket {ticket['ticket_number']} re-opened", text, ticket_id)
+        notify_roles([ROLE_STAFF, ROLE_ADMIN], f"Ticket {ticket['ticket_number']} re-opened", text, ticket_id)
     flash("Your ticket was re-opened.", "success")
     return back(ticket_id)
