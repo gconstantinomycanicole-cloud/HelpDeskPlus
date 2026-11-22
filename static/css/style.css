@@ -228,7 +228,7 @@ input[type="password"]::-webkit-contacts-auto-fill-button { visibility: hidden; 
 .auth-card.wide { max-width: 560px; }
 .auth-card h1 { font-size: 30px; margin-bottom: 6px; }
 .lead { color: var(--muted); margin: 0 0 24px; }
-.switch { margin: 22px 0 6px; text-align: center; color: var(--muted); font-size: 15px; }
+.auth-switch { margin: 22px 0 6px; text-align: center; color: var(--muted); font-size: 15px; }
 .back-link { display: block; text-align: center; font-size: 14px; }
 
 .stepper { display: flex; gap: 8px; margin: 0 0 22px; padding: 0; list-style: none; }
