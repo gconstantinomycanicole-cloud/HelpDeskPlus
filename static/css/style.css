@@ -658,26 +658,3 @@ code { background: var(--tint); padding: 1px 6px; border-radius: 6px; font-size:
   .duty { padding: 6px 10px; }
 }
 @media print { .banner, .chips, .dialog { display: none !important; } }
-
-.register-prompt {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 5px;
-    width: 100%;
-    margin: 18px 0 10px;
-    text-align: center;
-}
-
-.register-prompt a {
-    display: inline-block;
-    white-space: nowrap;
-}
-
-.back-link {
-    display: block;
-    width: 100%;
-    margin-top: 10px;
-    text-align: center;
-}
