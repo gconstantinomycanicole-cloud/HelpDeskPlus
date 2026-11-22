@@ -25,6 +25,12 @@
     </div>
 </form>
 
-<p class="switch">New here? <a href="{{ url_for('register') }}">Create an account</a></p>
+<p class="register-prompt">
+    New here?
+    <a href="{{ url_for('register') }}">Create an account</a>
+</p>
+
+<a class="back-link" href="{{ url_for('home') }}">Back to home</a>
+{% endblock %}
 <a class="back-link" href="{{ url_for('home') }}">Back to home</a>
 {% endblock %}
