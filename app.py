@@ -10,6 +10,7 @@ Main application file. Run it with:   python app.py
   admin.py    users, categories, reports, settings, activity log
   mailer.py   sending email
 """
+import gzip
 import logging
 import os
 import secrets
@@ -22,7 +23,7 @@ from flask import (
 
 from core import *  # noqa: F401,F403  (shared helpers and constants)
 from core import (
-    EmailLinkError, now_iso,
+    EmailLinkError, now_iso, _MISS,
 )
 
 app = Flask(__name__)
@@ -36,6 +37,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
     PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
     MAX_CONTENT_LENGTH=1024 * 1024,      # no uploads: reject anything over 1 MB
+    SEND_FILE_MAX_AGE_DEFAULT=timedelta(days=30),   # css/js are cached (see url_defaults below)
 )
 
 # ------------------------------------------------------------------ #
@@ -69,6 +71,19 @@ app.jinja_env.filters.update(
     dt=fmt_dt, dday=fmt_day,
     slug=lambda s: str(s or "").lower().replace(" ", "-"),
 )
+
+
+_static_versions = {}
+
+
+@app.url_defaults
+def version_static_files(endpoint, values):
+    """/static/css/style.css?v=123456: cached for a month, refreshed when the file changes."""
+    if endpoint == "static" and "filename" in values and "v" not in values:
+        try:
+            values["v"] = int(os.path.getmtime(os.path.join(app.static_folder, values["filename"])))
+        except OSError:
+            pass
 
 
 @app.context_processor
@@ -109,27 +124,47 @@ def security_before():
             return redirect(url_for("home"))
 
 
+COMPRESSIBLE = ("text/", "application/json", "application/javascript", "image/svg+xml")
+
+
+def compress(response):
+    """gzip text responses: pages load much faster on slow connections."""
+    if (response.status_code != 200 or "Content-Encoding" in response.headers
+            or "gzip" not in request.headers.get("Accept-Encoding", "")
+            or not (response.mimetype or "").startswith(COMPRESSIBLE)):
+        return response
+    response.direct_passthrough = False
+    data = response.get_data()
+    if len(data) < 600:
+        return response
+    response.set_data(gzip.compress(data, 5))
+    response.headers["Content-Encoding"] = "gzip"
+    response.headers["Vary"] = "Accept-Encoding"
+    return response
+
+
 @app.after_request
 def security_after(response):
     if request.endpoint == "static":
-        return response
+        return compress(response)
     nonce = g.get("csp_nonce", "")
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    # camera=(self) lets our own pages open the camera for the QR scanner
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         f"script-src 'self' 'nonce-{nonce}'; "
         "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+        "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; "
         "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; "
         "object-src 'none'"
     )
     if request.is_secure:
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
-    return response
+    return compress(response)
 
 
 @app.errorhandler(403)
@@ -753,6 +788,7 @@ def dashboard():
     parts = (profile.get("full_name") or profile.get("username") or "User").split()
     ctx = {"profile": profile, "first_name": parts[0]}
     db = get_admin_client()
+    tz = local_tz()
 
     try:
         if role == ROLE_REQUESTER:
@@ -761,33 +797,27 @@ def dashboard():
                 .eq("requester_id", uid).order("created_at", desc=True)
                 .limit(500).execute()
             ).data or []
-            by = lambda *s: sum(1 for r in rows if r["status"] in s)
+            by = lambda *s_: sum(1 for r in rows if r["status"] in s_)
             ctx["counts"] = {
-                "open": by("OPEN", "ASSIGNED"), "progress": by("IN PROGRESS"),
+                "open": by("OPEN", "ASSIGNED"), "progress": by("IN PROGRESS", "ON HOLD"),
                 "resolved": by("RESOLVED"), "total": len(rows),
             }
             ctx["recent"] = rows[:5]
 
         elif role == ROLE_STAFF:
-            mine = (
-                db.table("ticket_details").select(TICKET_COLS)
-                .eq("assigned_staff_id", uid)
-                .in_("status", ["ASSIGNED", "IN PROGRESS"])
-                .order("due_at").limit(200).execute()
-            ).data or []
-            unassigned = (
-                db.table("ticket_details").select("ticket_id")
-                .is_("assigned_staff_id", "null").eq("status", "OPEN")
-                .limit(500).execute()
-            ).data or []
-            month_start = datetime.now(local_tz()).replace(
-                day=1, hour=0, minute=0, second=0, microsecond=0
-            ).isoformat()
-            done = (
-                db.table("ticket_details").select("ticket_id")
-                .eq("assigned_staff_id", uid).gte("resolved_at", month_start)
-                .limit(1000).execute()
-            ).data or []
+            month_start = datetime.now(tz).replace(
+                day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+            mine, unassigned, done, hot = run_parallel(
+                lambda: (db.table("ticket_details").select(TICKET_COLS)
+                         .eq("assigned_staff_id", uid).in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"])
+                         .order("due_at").limit(200).execute()).data or [],
+                lambda: (db.table("ticket_details").select("ticket_id")
+                         .is_("assigned_staff_id", "null").eq("status", "OPEN").limit(500).execute()).data or [],
+                lambda: (db.table("ticket_details").select("ticket_id")
+                         .eq("assigned_staff_id", uid).gte("resolved_at", month_start)
+                         .limit(1000).execute()).data or [],
+                lambda: hotspots(db),
+            )
             ctx["counts"] = {
                 "assigned": len(mine),
                 "progress": sum(1 for r in mine if r["status"] == "IN PROGRESS"),
@@ -797,16 +827,25 @@ def dashboard():
                 "late_response": sum(1 for r in mine if r.get("is_response_late")),
             }
             ctx["recent"] = mine[:6]
-            ctx["hotspots"] = hotspots(db)
+            ctx["hotspots"] = hot
 
-        else:  # ADMIN
-            users = fetch_users()
-            tickets = (
-                db.table("ticket_details")
-                .select("status, is_overdue, assigned_staff_id, resolved_at")
-                .limit(5000).execute()
-            ).data or []
-            week_ago = datetime.now(local_tz()) - timedelta(days=7)
+        else:  # ADMIN: the heavy numbers are cached for 15 seconds
+            raw = cache_get("dash:admin", 15)
+            if raw is _MISS:
+                since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+                raw = cache_set("dash:admin", tuple(run_parallel(
+                    lambda: fetch_users(),
+                    lambda: (db.table("ticket_details")
+                             .select("status, is_overdue, assigned_staff_id, resolved_at")
+                             .limit(5000).execute()).data or [],
+                    lambda: (db.table("ticket_details").select(TICKET_COLS)
+                             .order("created_at", desc=True).limit(6).execute()).data or [],
+                    lambda: hotspots(db),
+                    lambda: (db.table("ticket_details").select("created_at")
+                             .gte("created_at", since).limit(5000).execute()).data or [],
+                )))
+            users, tickets, recent, hot, created = raw
+            week_ago = datetime.now(tz) - timedelta(days=7)
 
             def resolved_recently(row):
                 ts = parse_ts(row.get("resolved_at"))
@@ -815,39 +854,45 @@ def dashboard():
             ctx["stats"] = {
                 "pending": sum(1 for u in users if status_of(u) == STATUS_PENDING),
                 "active": sum(1 for u in users if status_of(u) == STATUS_ACTIVE),
-                "staff": sum(1 for u in users if role_of(u) == ROLE_STAFF),
+                "staff": sum(1 for u in users if role_of(u) == ROLE_STAFF and status_of(u) == STATUS_ACTIVE),
                 "total": len(users),
                 "tickets": len(tickets),
                 "open": sum(1 for t in tickets if t["status"] in ACTIVE_STATUSES),
-                "unassigned": sum(1 for t in tickets
-                                  if t["status"] == "OPEN" and not t["assigned_staff_id"]),
+                "unassigned": sum(1 for t in tickets if t["status"] == "OPEN" and not t["assigned_staff_id"]),
                 "overdue": sum(1 for t in tickets if t.get("is_overdue")),
                 "resolved_week": sum(1 for t in tickets if resolved_recently(t)),
                 "on_duty": sum(1 for u in users if role_of(u) == ROLE_STAFF
                                and status_of(u) == STATUS_ACTIVE and u.get("is_available", True)),
             }
-            ctx["hotspots"] = hotspots(db)
-            since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
-            recent_created = (
-                db.table("ticket_details").select("created_at").gte("created_at", since).limit(5000).execute()
-            ).data or []
-            tz = local_tz()
-            counts_by_day = {}
-            for r in recent_created:
+            ctx["pending"] = [u for u in users if status_of(u) == STATUS_PENDING][:5]
+            ctx["recent"] = recent
+            ctx["hotspots"] = hot
+            per_day = {}
+            for r in created:
                 ts = parse_ts(r["created_at"])
                 if ts:
-                    counts_by_day[ts.astimezone(tz).date()] = counts_by_day.get(ts.astimezone(tz).date(), 0) + 1
+                    day = ts.astimezone(tz).date()
+                    per_day[day] = per_day.get(day, 0) + 1
             today = datetime.now(tz).date()
             ctx["trend"] = [((today - timedelta(days=i)).strftime("%b %d").replace(" 0", " "),
-                             counts_by_day.get(today - timedelta(days=i), 0)) for i in range(13, -1, -1)]
-            ctx["pending"] = [u for u in users if status_of(u) == STATUS_PENDING][:5]
-            ctx["recent"] = (
-                db.table("ticket_details").select(TICKET_COLS)
-                .order("created_at", desc=True).limit(6).execute()
-            ).data or []
+                             per_day.get(today - timedelta(days=i), 0)) for i in range(13, -1, -1)]
     except Exception:
         app.logger.exception("Dashboard data failed")
         flash("Some dashboard information could not be loaded.", "error")
+
+    # Whatever happened above, the page always has something to show.
+    ctx.setdefault("recent", [])
+    ctx.setdefault("hotspots", [])
+    if role == ROLE_REQUESTER:
+        ctx.setdefault("counts", {"open": 0, "progress": 0, "resolved": 0, "total": 0})
+    elif role == ROLE_STAFF:
+        ctx.setdefault("counts", {"assigned": 0, "progress": 0, "overdue": 0, "unassigned": 0,
+                                  "resolved_month": 0, "late_response": 0})
+    else:
+        ctx.setdefault("stats", {"pending": 0, "active": 0, "staff": 0, "total": 0, "tickets": 0, "open": 0,
+                                 "unassigned": 0, "overdue": 0, "resolved_week": 0, "on_duty": 0})
+        ctx.setdefault("pending", [])
+        ctx.setdefault("trend", [])
 
     return render_template("dashboard.html", **ctx)
 

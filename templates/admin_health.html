@@ -19,4 +19,11 @@
     </ul>
 </section>
 </div>
+
+<section class="panel" style="margin-top:16px">
+    <h3>Recent errors</h3>
+    {% if errors %}<pre class="log">{% for line in errors %}{{ line }}
+{% endfor %}</pre>
+    {% else %}<p class="empty small">No errors have been logged yet. (On some hosts the log file cannot be written. Then read the host's own logs.)</p>{% endif %}
+</section>
 {% endblock %}

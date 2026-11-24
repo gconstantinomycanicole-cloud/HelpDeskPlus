@@ -4,7 +4,7 @@ announcements, service targets, reports (PDF / CSV) and privacy tools. Flask + S
 
 ## Run it
 1. `python -m pip install -r requirements.txt`
-2. Copy `.env.example` to `.env` and fill it in.
+2. Copy `.env.example` to `.env` and fill it in. On a hosting service, set the same names in the host's Environment settings instead.
 3. Supabase > SQL Editor: paste and run all of `schema.sql` (safe to run again).
 4. Supabase > Authentication > Providers > Email: turn ON "Confirm email".
 5. `python app.py` then open http://127.0.0.1:5000
@@ -27,3 +27,16 @@ mailer.py    email sending
 schema.sql   database tables, rules, indexes, view, security, time zone
 templates/ static/
 ```
+
+## Email that works on hosting services
+Hosts such as Render and Railway block outgoing SMTP, which shows as `Network is unreachable`.
+Use the Brevo option in `.env.example` (`BREVO_API_KEY` + `MAIL_FROM`). It sends over normal web traffic.
+Admin > System Settings > "Send a test email to me" tells you exactly what is wrong if it fails.
+
+## Built-in QR scanner
+Open **Scan QR** from the menu. It uses the camera (needs https, or localhost), and has a photo fallback
+and a manual tag box. The scanner code is in `static/js/qr-decoder.js` and `static/js/scan.js`.
+
+## Speed
+One shared database connection, short caches, parallel queries, gzip, and cached css/js.
+Put the website host and your Supabase project in the same region (for example Singapore).

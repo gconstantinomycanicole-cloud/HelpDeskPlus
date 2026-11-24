@@ -470,3 +470,10 @@ end $$;
 -- default). Test a new registration afterwards. To undo:
 --   grant select, insert, update on public.users to anon, authenticated;
 --   alter table public.users disable row level security;
+
+
+-- ---------------------------------------------------------------------
+-- 12. Make the new tables visible to the app right away
+--     (If the app says a table is "not in the schema cache", this fixes it.)
+-- ---------------------------------------------------------------------
+notify pgrst, 'reload schema';

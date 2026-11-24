@@ -95,6 +95,8 @@ def set_status(user_id):
                     STATUS_PENDING, STATUS_REJECTED):
                 updates.update(approved_by=actor(), approved_at=now_iso())
             db().table("users").update(updates).eq("user_id", user_id).execute()
+            drop_profile(user_id)
+            cache_drop("dash:")
             audit(actor(), f"USER_{new_status}", "user", user_id,
                   user=(person or {}).get("username"))
 
@@ -196,6 +198,8 @@ def user_edit(user_id):
                 elif role_of(person) == ROLE_STAFF and (person.get("user_type") == "IT_STAFF"):
                     updates["user_type"] = "STAFF"
                 db().table("users").update(updates).eq("user_id", user_id).execute()
+                drop_profile(user_id)
+                cache_drop("dash:")
                 db().table("staff_skills").delete().eq("staff_id", user_id).execute()
                 if role == ROLE_STAFF and skills:
                     valid = {c["category_id"] for c in all_categories}
@@ -342,6 +346,7 @@ def categories():
             try:
                 db().table("categories").insert(
                     {"category_name": name, "description": desc or None}).execute()
+                cache_drop("cats:")
                 audit(actor(), "CATEGORY_CREATED", "category", name)
                 flash(f"Category \"{name}\" added.", "success")
                 return redirect(url_for("admin.categories"))
@@ -371,6 +376,7 @@ def category_update(category_id):
             db().table("categories").update(
                 {"category_name": name, "description": desc or None, "is_active": active}
             ).eq("category_id", category_id).execute()
+            cache_drop("cats:")
             audit(actor(), "CATEGORY_UPDATED", "category", category_id,
                   name=name, active=active)
             flash("Category saved.", "success")
@@ -667,9 +673,10 @@ PRIORITY_KEYS = ("urgent", "high", "normal", "low")
 def email_status():
     return {
         "configured": mailer.is_configured(),
-        "host": os.getenv("SMTP_HOST", ""),
-        "sender": mask_email(os.getenv("SMTP_USER", "")) if os.getenv("SMTP_USER") else "",
+        "host": mailer.backend_label(),
+        "sender": mask_email(mailer.sender_address()) if mailer.sender_address() else "",
         "base_url": os.getenv("APP_BASE_URL", "").strip(),
+        "last_error": mailer.last_error(),
     }
 
 
@@ -835,6 +842,17 @@ HEALTH_CHECKS = [
 ]
 
 
+def tail_log(lines=60):
+    """The latest lines of logs/helpdesk.log, so errors can be read right in the browser."""
+    path = os.path.join(current_app.root_path, "logs", "helpdesk.log")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            rows = handle.readlines()[-400:]
+    except OSError:
+        return []
+    return [r.rstrip()[:300] for r in rows if r.strip()][-lines:]
+
+
 @bp.route("/health")
 @role_required(ROLE_ADMIN)
 def health():
@@ -849,13 +867,13 @@ def health():
     mail = email_status()
     config = [
         {"name": "Database service key", "ok": admin_available(), "detail": "SUPABASE_SERVICE_KEY is set." if admin_available() else "Add SUPABASE_SERVICE_KEY to .env."},
-        {"name": "Email sending (SMTP)", "ok": mail["configured"], "detail": (f"{mail['host']} as {mail['sender']}" + (f". Last problem: {mailer.last_error()}" if mailer.last_error() else "")) if mail["configured"] else "Not set up. Emails only print in the terminal. Fill SMTP_HOST, SMTP_USER and SMTP_PASSWORD in .env."},
+        {"name": "Email sending (SMTP)", "ok": mail["configured"], "detail": (f"{mail['host']} as {mail['sender']}" + (f". Last problem: {mailer.last_error()}" if mailer.last_error() else "")) if mail["configured"] else "Not set up. Emails only print in the terminal. Set BREVO_API_KEY and MAIL_FROM (recommended), or the SMTP_ settings."},
         {"name": "Website address for email links", "ok": bool(mail["base_url"]), "detail": mail["base_url"] or "APP_BASE_URL is empty. Fine for testing on your computer; set it before going live."},
         {"name": "Secure session cookie", "ok": bool(current_app.config.get("SESSION_COOKIE_SECURE")), "detail": "On." if current_app.config.get("SESSION_COOKIE_SECURE") else "Off. Turn on SESSION_COOKIE_SECURE=true once the site uses https://."},
         {"name": "Debug mode", "ok": not current_app.debug, "detail": "Off." if not current_app.debug else "ON. Turn it off (app.run(debug=False)) before real users use the system."},
     ]
     return render_template("admin_health.html", results=results, config=config,
-                           failed=sum(1 for r in results if not r["ok"]))
+                           failed=sum(1 for r in results if not r["ok"]), errors=tail_log())
 
 
 # ------------------------------------------------------------------ #

@@ -259,7 +259,7 @@ def parse_ticket_form(form, category_map):
     asset = None
     if tag:
         if not TAG_RE.match(tag):
-            errors["asset_tag"] = "Asset tags use letters, numbers and - . / only."
+            errors["asset_tag"] = "Asset tags use letters, numbers and - . _ only."
         else:
             asset = find_asset(tag)
             if not asset:
@@ -463,6 +463,18 @@ def similar():
     return jsonify(count=len(rows))
 
 
+@bp.route("/scan")
+@login_required
+def scan_page():
+    """Built-in camera scanner for the QR labels (see static/js/scan.js)."""
+    tag = request.args.get("tag", "").strip()
+    if tag:
+        if TAG_RE.match(tag):
+            return redirect(url_for("tickets.scan", tag=tag.upper()))
+        flash("That equipment tag is not valid.", "error")
+    return render_template("scan.html")
+
+
 @bp.route("/r/<tag>")
 @login_required
 def scan(tag):
@@ -487,28 +499,28 @@ def detail(ticket_id):
     uid = g.profile["user_id"]
     is_team = role in (ROLE_STAFF, ROLE_ADMIN)
 
-    history = (
-        db().table("ticket_history").select("*")
-        .eq("ticket_id", ticket_id).order("updated_at").execute()
-    ).data or []
-    comment_query = (
-        db().table("ticket_comments").select("*")
-        .eq("ticket_id", ticket_id).order("created_at")
-    )
-    if not is_team:
-        comment_query = comment_query.eq("is_internal", False)
-    comments = comment_query.execute().data or []
-
-    people = names_for([h["updated_by"] for h in history] + [c["author_id"] for c in comments])
-    status_options = allowed_statuses(role, ticket, uid)
     closed = ticket["status"] == "CLOSED"
 
-    staff = []
-    if role == ROLE_ADMIN and not closed:
-        staff = list_staff()
-        if not any(s["user_id"] == uid for s in staff):
-            staff.append({"user_id": uid, "full_name": g.profile.get("full_name") or "Me",
-                          "username": g.profile.get("username")})
+    def get_history():
+        return (db().table("ticket_history").select("*")
+                .eq("ticket_id", ticket_id).order("updated_at").execute()).data or []
+
+    def get_comments():
+        query = (db().table("ticket_comments").select("*")
+                 .eq("ticket_id", ticket_id).order("created_at"))
+        if not is_team:
+            query = query.eq("is_internal", False)
+        return query.execute().data or []
+
+    history, comments, staff = run_parallel(
+        get_history, get_comments,
+        list_staff if role == ROLE_ADMIN and not closed else (lambda: []),
+    )
+    people = names_for([h["updated_by"] for h in history] + [c["author_id"] for c in comments])
+    status_options = allowed_statuses(role, ticket, uid)
+    if role == ROLE_ADMIN and not closed and not any(s_["user_id"] == uid for s_ in staff):
+        staff.append({"user_id": uid, "full_name": g.profile.get("full_name") or "Me",
+                      "username": g.profile.get("username")})
 
     answered = hours_between(ticket["created_at"], ticket.get("first_response_at"))
     return render_template(
@@ -699,35 +711,38 @@ def add_comment(ticket_id):
 
     db().table("ticket_comments").insert({
         "ticket_id": ticket_id, "author_id": uid, "body": body, "is_internal": internal,
-    }).execute()
+    }).execute()                                   # the message itself is saved first
 
-    updates = {}
-    if is_team and ticket["assigned_staff_id"] in (None, uid) and not internal:
-        first_response(ticket, updates)
+    try:                                           # follow-up steps must never lose the message
+        updates = {}
+        if is_team and ticket["assigned_staff_id"] in (None, uid) and not internal:
+            first_response(ticket, updates)
 
-    # A reply from the requester ends the waiting time.
-    if role == ROLE_REQUESTER and ticket["status"] == "ON HOLD":
-        updates["status"] = "IN PROGRESS"
-        moved = hold_extension(ticket)
-        if moved:
-            updates["due_at"] = moved
-        record_history(ticket_id, uid, "STATUS_CHANGE", "ON HOLD", "IN PROGRESS",
-                       "The requester replied, so work continues")
-    if updates:
-        db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
+        # A reply from the requester ends the waiting time.
+        if role == ROLE_REQUESTER and ticket["status"] == "ON HOLD":
+            updates["status"] = "IN PROGRESS"
+            moved = hold_extension(ticket)
+            if moved:
+                updates["due_at"] = moved
+            record_history(ticket_id, uid, "STATUS_CHANGE", "ON HOLD", "IN PROGRESS",
+                           "The requester replied, so work continues")
+        if updates:
+            db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
 
-    if internal:
-        pass  # internal notes never notify the requester
-    elif is_team:
-        notify_user(ticket["requester_id"], f"New message on {ticket['ticket_number']}",
-                    f"{actor_name()}: {body[:200]}", ticket_id, email=False)
-    else:
-        text = f"{actor_name()} replied: {body[:200]}"
-        if ticket["assigned_staff_id"]:
-            notify_user(ticket["assigned_staff_id"], f"Reply on {ticket['ticket_number']}",
-                        text, ticket_id, email=False)
+        if internal:
+            pass  # internal notes never notify the requester
+        elif is_team:
+            notify_user(ticket["requester_id"], f"New message on {ticket['ticket_number']}",
+                        f"{actor_name()}: {body[:200]}", ticket_id, email=False)
         else:
-            notify_roles([ROLE_STAFF, ROLE_ADMIN], f"Reply on {ticket['ticket_number']}", text, ticket_id)
+            text = f"{actor_name()} replied: {body[:200]}"
+            if ticket["assigned_staff_id"]:
+                notify_user(ticket["assigned_staff_id"], f"Reply on {ticket['ticket_number']}",
+                            text, ticket_id, email=False)
+            else:
+                notify_roles([ROLE_STAFF, ROLE_ADMIN], f"Reply on {ticket['ticket_number']}", text, ticket_id)
+    except Exception:
+        current_app.logger.exception("Message %s was saved, but a follow-up step failed", ticket_id)
     flash("Your message was added.", "success")
     return back(ticket_id)
 

@@ -1,25 +1,41 @@
-"""Sends HelpDesk+ emails over SMTP (Gmail, Outlook, school mail server...).
+"""Sends HelpDesk+ emails.
 
-Configure in .env:
-    SMTP_HOST=smtp.gmail.com
-    SMTP_PORT=587
-    SMTP_USER=youraddress@gmail.com
-    SMTP_PASSWORD=your-app-password
-    SMTP_FROM=youraddress@gmail.com      (optional)
+Two ways to send (the first one that is configured is used):
 
-If SMTP is not configured and allow_console=True (debug mode), the email is
+1) Brevo web API  (recommended on hosting services)
+       BREVO_API_KEY=xkeysib-...
+       MAIL_FROM=your-verified-sender@gmail.com
+       MAIL_FROM_NAME=HelpDesk+ MPC            (optional)
+   It talks over normal HTTPS (port 443), which hosts never block.
+
+2) SMTP  (Gmail, Outlook, a school mail server ...)
+       SMTP_HOST=smtp.gmail.com
+       SMTP_PORT=587
+       SMTP_USER=youraddress@gmail.com
+       SMTP_PASSWORD=your-app-password
+       SMTP_FROM=youraddress@gmail.com      (optional)
+   Many hosting services (Render, Railway ...) BLOCK outgoing SMTP. If you see
+   "Network is unreachable" use option 1.
+
+If nothing is configured and allow_console=True (debug mode), the email is
 printed in the terminal instead, which is handy while developing.
 """
 import html
+import json
 import logging
 import os
 import smtplib
 import socket
 import ssl
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 from email.utils import formataddr
 
 log = logging.getLogger(__name__)
+
+NAVY = "#0c2456"
+GOLD = "#f2b705"
 
 _last_error = {"text": ""}
 
@@ -30,67 +46,160 @@ def last_error():
 
 
 def _explain(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        detail = ""
+        try:
+            detail = json.loads(exc.read().decode("utf-8", "ignore")).get("message", "")
+        except Exception:
+            pass
+        if exc.code in (401, 403):
+            return ("Brevo refused the API key. Copy a fresh key from Brevo > SMTP & API > API keys "
+                    "into BREVO_API_KEY (no spaces).")
+        if exc.code == 400 and "sender" in detail.lower():
+            return ("Brevo says the sender address is not verified. In Brevo open Senders, domains & dedicated IPs, "
+                    "add the address used in MAIL_FROM and click the link Brevo emails you.")
+        return f"Brevo error {exc.code}: {detail[:160] or exc.reason}"
     if isinstance(exc, smtplib.SMTPAuthenticationError):
         return ("The mail server refused the login. For Gmail use an App Password (16 letters, no spaces) "
                 "and put the same Gmail address in SMTP_USER. Your normal Gmail password will not work.")
     if isinstance(exc, (smtplib.SMTPSenderRefused, smtplib.SMTPRecipientsRefused)):
-        return "The mail server refused the sender or the recipient address. Check SMTP_FROM and the user's email."
-    if isinstance(exc, (socket.gaierror, ConnectionRefusedError, TimeoutError, socket.timeout, ssl.SSLError)):
-        return ("Could not connect to the mail server. Check SMTP_HOST and SMTP_PORT (Gmail: smtp.gmail.com and 587) "
-                "and that your Wi-Fi or school network does not block email ports.")
+        return "The mail server refused the sender or the recipient address. Check MAIL_FROM / SMTP_FROM and the user's email."
+    blocked = getattr(exc, "errno", None) in (101, 111, 113, 10051, 10060, 10061) or isinstance(
+        exc, (socket.gaierror, ConnectionRefusedError, TimeoutError, socket.timeout))
+    if isinstance(exc, urllib.error.URLError) or blocked:
+        if backend() == "brevo":
+            return "Could not reach api.brevo.com. Check the server's internet connection."
+        return ("This server cannot reach the email server (Network is unreachable / blocked). Your hosting provider "
+                "probably blocks outgoing SMTP. Fix: use the Brevo option. Set BREVO_API_KEY and MAIL_FROM, "
+                "then restart. It sends over normal web (HTTPS) and is not blocked.")
+    if isinstance(exc, ssl.SSLError):
+        return "Secure connection to the mail server failed. Check SMTP_PORT (587 for Gmail, or 465)."
     return f"{type(exc).__name__}: {str(exc)[:160]}"
 
-NAVY = "#0c2456"
-GOLD = "#f2b705"
+
+def backend():
+    """'brevo', 'smtp' or 'none'."""
+    if os.getenv("BREVO_API_KEY", "").strip():
+        return "brevo"
+    if os.getenv("SMTP_HOST") and os.getenv("SMTP_USER") and os.getenv("SMTP_PASSWORD"):
+        return "smtp"
+    return "none"
+
+
+def backend_label():
+    return {"brevo": "Brevo (web API)", "smtp": os.getenv("SMTP_HOST", "SMTP"), "none": ""}[backend()]
+
+
+def sender_address():
+    return (os.getenv("MAIL_FROM") or os.getenv("SMTP_FROM") or os.getenv("SMTP_USER") or "").strip()
+
+
+class _IPv4Mixin:
+    """Connect over IPv4 only. Some hosts have no IPv6 route, which gives
+    'Network is unreachable' even though IPv4 works."""
+    def _connect_ipv4(self, host, port, timeout):
+        last = None
+        for family, kind, proto, _, addr in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM):
+            sock = socket.socket(family, kind, proto)
+            try:
+                sock.settimeout(timeout)
+                sock.connect(addr)
+                return sock
+            except OSError as exc:
+                last = exc
+                sock.close()
+        raise last or OSError("No IPv4 address found for the mail server")
+
+
+class _SMTP4(_IPv4Mixin, smtplib.SMTP):
+    def _get_socket(self, host, port, timeout):
+        return self._connect_ipv4(host, port, timeout)
+
+
+class _SMTP4SSL(_IPv4Mixin, smtplib.SMTP_SSL):
+    def _get_socket(self, host, port, timeout):
+        return self.context.wrap_socket(self._connect_ipv4(host, port, timeout), server_hostname=self._host)
 
 
 def is_configured():
-    return bool(
-        os.getenv("SMTP_HOST") and os.getenv("SMTP_USER")
-        and os.getenv("SMTP_PASSWORD")
-    )
+    return backend() != "none"
+
+
+def _send_brevo(to, subject, text, html_body):
+    payload = {
+        "sender": {"name": os.getenv("MAIL_FROM_NAME", "HelpDesk+ MPC"), "email": sender_address()},
+        "to": [{"email": to}], "subject": subject,
+        "htmlContent": html_body, "textContent": text,
+    }
+    request = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email", data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"api-key": os.getenv("BREVO_API_KEY", "").strip(), "accept": "application/json",
+                 "content-type": "application/json"})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        if not 200 <= response.status < 300:
+            raise RuntimeError(f"Brevo answered {response.status}")
+
+
+def _send_smtp(msg):
+    host = os.getenv("SMTP_HOST")
+    port = int(os.getenv("SMTP_PORT", "587"))
+    user, password = os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD")
+    context = ssl.create_default_context()
+    use_ssl = os.getenv("SMTP_USE_SSL", "").lower() in ("1", "true", "yes")
+    # Try the chosen port first, then the other common one.
+    ports = [port] + ([465] if port == 587 else [587] if port == 465 else [])
+    last = None
+    for p in ports:
+        try:
+            if use_ssl or p == 465:
+                with _SMTP4SSL(host, p, timeout=15, context=context) as s:
+                    s.login(user, password)
+                    s.send_message(msg)
+            else:
+                with _SMTP4(host, p, timeout=15) as s:
+                    s.ehlo()
+                    s.starttls(context=context)
+                    s.ehlo()
+                    s.login(user, password)
+                    s.send_message(msg)
+            return
+        except smtplib.SMTPAuthenticationError:
+            raise                      # a wrong password will not be fixed by another port
+        except Exception as exc:       # connection problems: try the next port
+            last = exc
+    raise last
 
 
 def send_email(to, subject, text, html_body, allow_console=False):
     """Returns "sent", "console" or "failed"."""
-    if not is_configured():
+    mode = backend()
+    if mode == "none":
         if allow_console:
             print(
                 "\n" + "=" * 70
-                + f"\n[EMAIL not sent: SMTP not configured]\nTo: {to}\n"
+                + f"\n[EMAIL not sent: email is not set up]\nTo: {to}\n"
                 f"Subject: {subject}\n\n{text}\n" + "=" * 70 + "\n"
             )
             return "console"
-        log.error("SMTP is not configured; could not email %s", to)
+        _last_error["text"] = "Email is not set up. Set BREVO_API_KEY (or the SMTP_ settings) on the server."
+        log.error("Email is not configured; could not email %s", to)
         return "failed"
 
-    host = os.getenv("SMTP_HOST")
-    port = int(os.getenv("SMTP_PORT", "587"))
-    user = os.getenv("SMTP_USER")
-    password = os.getenv("SMTP_PASSWORD")
-    sender = os.getenv("SMTP_FROM") or user
-
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = formataddr(("HelpDesk+ MPC", sender))
-    msg["To"] = to
-    msg.set_content(text)
-    msg.add_alternative(html_body, subtype="html")
-
+    sender = sender_address()
+    if not sender:
+        _last_error["text"] = "MAIL_FROM is empty. Put your verified sender address in MAIL_FROM."
+        return "failed"
     try:
-        context = ssl.create_default_context()
-        use_ssl = os.getenv("SMTP_USE_SSL", "").lower() in ("1", "true", "yes")
-        if use_ssl or port == 465:
-            with smtplib.SMTP_SSL(host, port, timeout=15, context=context) as s:
-                s.login(user, password)
-                s.send_message(msg)
+        if mode == "brevo":
+            _send_brevo(to, subject, text, html_body)
         else:
-            with smtplib.SMTP(host, port, timeout=15) as s:
-                s.ehlo()
-                s.starttls(context=context)
-                s.ehlo()
-                s.login(user, password)
-                s.send_message(msg)
+            msg = EmailMessage()
+            msg["Subject"] = subject
+            msg["From"] = formataddr((os.getenv("MAIL_FROM_NAME", "HelpDesk+ MPC"), sender))
+            msg["To"] = to
+            msg.set_content(text)
+            msg.add_alternative(html_body, subtype="html")
+            _send_smtp(msg)
         _last_error["text"] = ""
         return "sent"
     except Exception as exc:

@@ -9,6 +9,7 @@ import re
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -269,13 +270,66 @@ def get_supabase():
 def admin_available():
     return bool(SUPABASE_URL and SUPABASE_SERVICE_KEY)
 
+_admin_client = None
+_admin_lock = threading.Lock()
+
+
 def get_admin_client():
-    """Server-side client that bypasses RLS. Never expose this key."""
+    """Server-side client that bypasses RLS. Never expose this key.
+    One client is created and reused, so database calls keep their connection
+    open instead of reconnecting every time (much faster)."""
+    global _admin_client
     if not admin_available():
         raise RuntimeError("Missing SUPABASE_SERVICE_KEY in .env")
-    return create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
+    if _admin_client is None:
+        with _admin_lock:
+            if _admin_client is None:
+                _admin_client = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
+    return _admin_client
+
+
+# ---- tiny in-memory cache (per server process) ---------------------------
+_MISS = object()
+_cache = {}
+_cache_lock = threading.Lock()
+_pool = ThreadPoolExecutor(max_workers=6)
+
+
+def cache_get(key, seconds):
+    with _cache_lock:
+        hit = _cache.get(key)
+    if hit and time.time() - hit[0] < seconds:
+        return hit[1]
+    return _MISS
+
+
+def cache_set(key, value):
+    with _cache_lock:
+        _cache[key] = (time.time(), value)
+    return value
+
+
+def cache_drop(prefix):
+    with _cache_lock:
+        for key in [k for k in _cache if k.startswith(prefix)]:
+            del _cache[key]
+
+
+def run_parallel(*calls):
+    """Run independent database calls at the same time and return their results in order.
+    The calls must only use the database (no Flask request data)."""
+    futures = [_pool.submit(call) for call in calls]
+    return [f.result() for f in futures]
 
 def load_profile(user_id):
+    """The signed-in person's profile. Cached for 10 seconds so a page does not
+    ask the database about the same person again and again."""
+    if not user_id:
+        return None
+    key = f"profile:{user_id}"
+    hit = cache_get(key, 10)
+    if hit is not _MISS:
+        return dict(hit) if hit else None
     try:
         result = (
             get_admin_client().table("users")
@@ -284,10 +338,17 @@ def load_profile(user_id):
             .limit(1)
             .execute()
         )
-        return result.data[0] if result.data else None
+        row = result.data[0] if result.data else None
+        cache_set(key, row)
+        return dict(row) if row else None
     except Exception:
         current_app.logger.exception("Profile lookup failed")
         return None
+
+
+def drop_profile(user_id):
+    """Call after changing a person's profile or status so the change shows immediately."""
+    cache_drop(f"profile:{user_id}")
 
 def role_of(profile):
     role = (profile.get("role") or "").strip().upper()
@@ -607,7 +668,7 @@ SOURCES = {"WEB": "Website", "WALK_IN": "Walk-in", "PHONE": "Phone call", "OTHER
 ASSET_TYPES = ["Computer", "Laptop", "Printer", "Projector", "Display / TV", "Network device",
                "Server", "Peripheral", "Other"]
 ASSET_STATUSES = {"ACTIVE": "In use", "IN_REPAIR": "In repair", "RETIRED": "Retired"}
-TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{1,39}$")
+TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$")
 TIMEZONES = {
     "Asia/Manila": ("Philippines (Manila)", "PHT"),
     "UTC": ("UTC", "UTC"),
@@ -784,19 +845,21 @@ def rate_reset(key):
 def get_settings():
     if "settings" in g:
         return g.settings
-    data = dict(DEFAULT_SETTINGS)
-    try:
-        rows = (
-            get_admin_client().table("system_settings")
-            .select("setting_key, setting_value").execute()
-        ).data or []
-        for row in rows:
-            data[row["setting_key"]] = row["setting_value"]
-    except Exception:
-        current_app.logger.exception("Could not load system settings")
+    data = cache_get("settings", 30)
+    if data is _MISS:
+        data = dict(DEFAULT_SETTINGS)
+        try:
+            rows = (
+                get_admin_client().table("system_settings")
+                .select("setting_key, setting_value").execute()
+            ).data or []
+            for row in rows:
+                data[row["setting_key"]] = row["setting_value"]
+            cache_set("settings", data)
+        except Exception:
+            current_app.logger.exception("Could not load system settings")
     g.settings = data
     return data
-
 
 def setting_on(key):
     return str(get_settings().get(key, "false")).lower() in ("1", "true", "yes", "on")
@@ -818,6 +881,7 @@ def save_settings(values, actor_id):
     ]
     get_admin_client().table("system_settings") \
         .upsert(rows, on_conflict="setting_key").execute()
+    cache_drop("settings")
     g.pop("settings", None)
 
 
@@ -864,15 +928,21 @@ def notify_roles(roles, title, message, ticket_id=None, exclude=None):
 
 
 def unread_count(user_id):
+    hit = cache_get(f"unread:{user_id}", 15)
+    if hit is not _MISS:
+        return hit
     try:
         rows = (
             get_admin_client().table("notifications").select("notification_id")
             .eq("user_id", user_id).is_("read_at", "null").limit(99).execute()
         ).data or []
-        return len(rows)
+        return cache_set(f"unread:{user_id}", len(rows))
     except Exception:
         return 0
 
+
+def drop_unread(user_id):
+    cache_drop(f"unread:{user_id}")
 
 def email_event(profile, subject, heading, message, endpoint=None, kind="ticket", **values):
     """Send a notification email in the background. Never blocks the page and
@@ -929,11 +999,16 @@ def list_staff(active_only=True):
 
 
 def list_categories(active_only=True):
+    key = f"cats:{active_only}"
+    hit = cache_get(key, 60)
+    if hit is not _MISS:
+        return [dict(c) for c in hit]
     query = get_admin_client().table("categories").select("*")
     if active_only:
         query = query.eq("is_active", True)
-    return query.order("category_name").execute().data or []
-
+    rows = query.order("category_name").execute().data or []
+    cache_set(key, rows)
+    return [dict(c) for c in rows]
 
 def record_history(ticket_id, actor_id, action, previous=None, new=None, notes=None):
     try:
@@ -957,24 +1032,27 @@ def cap_first_ml(text):
 
 def guarded(view):
     """Wrap a POST action: if something unexpected fails (for example a table is
-    missing in the database), log it and show a friendly message instead of an
-    'Internal Server Error' page."""
+    missing in the database), log it and show a friendly message with a reference
+    code instead of an 'Internal Server Error' page."""
     @wraps(view)
     def wrapper(*args, **kwargs):
         try:
             return view(*args, **kwargs)
         except HTTPException:
             raise
-        except Exception:
-            current_app.logger.exception("Action failed: %s %s", request.method, request.path)
-            flash("Something went wrong and your change was not saved. Please try again. "
-                  "If it keeps happening, tell the administrator (Admin > System Health shows what is missing).",
-                  "error")
+        except Exception as exc:
+            ref = secrets.token_hex(3).upper()
+            current_app.logger.exception("Action failed [%s]: %s %s", ref, request.method, request.path)
+            text = (f"Something went wrong and your change was not saved (reference {ref}). "
+                    "Please try again. If it keeps happening, tell the administrator.")
+            profile = g.get("profile")
+            if profile and role_of(profile) == ROLE_ADMIN:
+                text += f" Details for the administrator: {str(exc)[:240]} (see Admin > System Health)."
+            flash(text, "error")
             if "ticket_id" in kwargs:
                 return redirect(url_for("tickets.detail", ticket_id=kwargs["ticket_id"]))
             return redirect(url_for("dashboard"))
     return wrapper
-
 
 def hours_setting(prefix, priority):
     key = f"{prefix}_hours_{(priority or 'normal').lower()}"

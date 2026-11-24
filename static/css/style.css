@@ -228,7 +228,7 @@ input[type="password"]::-webkit-contacts-auto-fill-button { visibility: hidden; 
 .auth-card.wide { max-width: 560px; }
 .auth-card h1 { font-size: 30px; margin-bottom: 6px; }
 .lead { color: var(--muted); margin: 0 0 24px; }
-.auth-switch { margin: 22px 0 6px; text-align: center; color: var(--muted); font-size: 15px; }
+.switch { margin: 22px 0 6px; text-align: center; color: var(--muted); font-size: 15px; }
 .back-link { display: block; text-align: center; font-size: 14px; }
 
 .stepper { display: flex; gap: 8px; margin: 0 0 22px; padding: 0; list-style: none; }
@@ -658,3 +658,19 @@ code { background: var(--tint); padding: 1px 6px; border-radius: 6px; font-size:
   .duty { padding: 6px 10px; }
 }
 @media print { .banner, .chips, .dialog { display: none !important; } }
+
+/* QR scanner */
+.scan-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.scan-view { position: relative; background: #000; border-radius: 14px; overflow: hidden; aspect-ratio: 4 / 3; display: grid; place-items: center; }
+.scan-view video { width: 100%; height: 100%; object-fit: cover; display: none; }
+.scanner.live .scan-view video { display: block; }
+.scan-frame { position: absolute; width: 62%; aspect-ratio: 1; border-radius: 16px; border: 3px solid rgba(255,255,255,.9); box-shadow: 0 0 0 999px rgba(0,0,0,.35); display: none; pointer-events: none; }
+.scanner.live .scan-frame { display: block; animation: pulse 1.6s ease-in-out infinite; }
+.scan-hint { position: absolute; left: 12px; right: 12px; bottom: 10px; margin: 0; text-align: center; color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.scanner:not(.live) .scan-hint { position: static; padding: 24px; }
+.scan-hint.bad { color: #ffb4ae; }
+.file-btn { position: relative; overflow: hidden; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+pre.log { margin: 0; max-height: 280px; overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+@keyframes pulse { 50% { border-color: rgba(242,183,5,.95); } }
+@media (max-width: 980px) { .scan-grid { grid-template-columns: 1fr; } }

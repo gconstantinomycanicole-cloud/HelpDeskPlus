@@ -1,0 +1,43 @@
+{% extends "app_base.html" %}
+{% block title %}Scan QR{% endblock %}
+{% block page_title %}Scan QR{% endblock %}
+{% block page %}
+<div class="greeting"><h2>Scan equipment</h2>
+    <p>Point your camera at the QR label stuck on the equipment. {{ 'You can then report the problem in seconds.' if nav_user.role == 'REQUESTER' else 'You will see the equipment and its ticket history.' }}</p></div>
+
+<div class="scan-grid">
+    <section class="panel scanner" data-scanner data-tag-url="{{ url_for('tickets.scan', tag='__TAG__') }}">
+        <div class="scan-view">
+            <video playsinline muted aria-label="Camera view"></video>
+            <div class="scan-frame" aria-hidden="true"></div>
+            <p class="scan-hint" data-scan-status role="status">Camera is off.</p>
+        </div>
+        <div class="actions" style="margin-top:14px">
+            <button type="button" class="btn btn-primary" data-scan-start>Open camera</button>
+            <button type="button" class="btn btn-ghost" data-scan-torch hidden>Flashlight</button>
+            <button type="button" class="btn btn-ghost" data-scan-stop hidden>Stop</button>
+        </div>
+        <p class="hint">Your camera picture stays on your phone. Nothing is uploaded or saved.</p>
+    </section>
+
+    <div class="stack-col">
+        <section class="panel">
+            <h3>No camera? Use a photo</h3>
+            <p class="hint" style="margin-top:0">Take or choose a clear picture of the label.</p>
+            <label class="btn btn-ghost file-btn">Take or choose a photo
+                <input type="file" accept="image/*" capture="environment" data-scan-photo>
+            </label>
+        </section>
+        <section class="panel">
+            <h3>Type the tag instead</h3>
+            <form method="GET" action="{{ url_for('tickets.scan_page') }}" class="filters" style="margin:0">
+                <input type="text" name="tag" placeholder="e.g. PC-LAB1-05" maxlength="40" aria-label="Equipment tag" autocomplete="off" style="text-transform:uppercase">
+                <button type="submit" class="btn btn-primary btn-sm">Go</button>
+            </form>
+            <p class="hint">The tag is printed under the QR code.</p>
+        </section>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/qr-decoder.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/scan.js') }}" defer></script>
+{% endblock %}

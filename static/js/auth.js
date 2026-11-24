@@ -49,7 +49,7 @@
       v.replace(/[^A-Za-z0-9 &.,'()/-]/g, '').replace(/\s{2,}/g, ' ').replace(/^[^A-Za-z0-9]+/, '')
     ),
     id: (v) => v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20),
-    tag: (v) => v.toUpperCase().replace(/[^A-Z0-9._/-]/g, '').slice(0, 40),
+    tag: (v) => v.toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 40),
     // ticket title / location / names of things: first letter is a capital
     sentence: (v) => {
       const t = v.replace(/^\s+/, '').replace(/\s{2,}/g, ' ');
@@ -150,7 +150,7 @@
       return /^[A-Za-z0-9][A-Za-z0-9 &.,'()\/-]{1,79}$/.test(v) ? '' : 'Use letters, numbers and basic punctuation (2-80 characters).';
     },
     yearlevel: (v) => (v ? '' : 'Select your year level.'),
-    tag: (v) => (/^[A-Za-z0-9][A-Za-z0-9._/-]{1,39}$/.test(v.trim()) ? '' : 'Use 2-40 characters: letters, numbers and - . / only.'),
+    tag: (v) => (/^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/.test(v.trim()) ? '' : 'Use 2-40 characters: letters, numbers and - . _ only.'),
     outage: (v) => (/^\d+$/.test(v.trim()) && +v >= 2 && +v <= 50 ? '' : 'Enter a number from 2 to 50.'),
     deletetext: (v) => (v.trim().toUpperCase() === 'DELETE' ? '' : 'Type the word DELETE to confirm.'),
     selectreq: (v, el) => (v ? '' : `Please select a ${labelOf(el)}.`),

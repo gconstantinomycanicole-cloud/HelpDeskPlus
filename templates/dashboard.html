@@ -58,6 +58,7 @@
         <div class="panel-head">
             <h3>Recent tickets</h3>
             <div class="actions">
+                <a class="btn btn-sm btn-ghost" href="{{ url_for('tickets.scan_page') }}">Scan QR</a>
                 <a class="btn btn-sm btn-ghost" href="{{ url_for('kb.index') }}">Help Center</a>
                 <a class="btn btn-sm btn-ghost" href="{{ url_for('tickets.mine') }}">View all</a>
                 <a class="btn btn-sm btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>

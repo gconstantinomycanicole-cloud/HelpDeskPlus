@@ -82,8 +82,9 @@
             <p class="hint">Sending through {{ email.host }} as {{ email.sender }}.</p>
         {% else %}
             <p><span class="pill pr-urgent">Not set up</span></p>
-            <p class="hint">No emails can be delivered. In debug mode they print in the terminal. Fill SMTP_HOST, SMTP_USER and SMTP_PASSWORD in the .env file.</p>
+            <p class="hint">No emails can be delivered. In debug mode they print in the terminal. Set BREVO_API_KEY and MAIL_FROM (works on every host), or the SMTP_ settings.</p>
         {% endif %}
+        {% if email.last_error %}<p class="hint late">Last problem: {{ email.last_error }}</p>{% endif %}
         <p class="hint">Links in emails open: <strong>{{ email.base_url or 'this computer only (APP_BASE_URL is empty)' }}</strong></p>
         <form method="POST" action="{{ url_for('admin.test_email') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -79,6 +79,7 @@ def profile():
                 if is_student:
                     updates["year_level"] = YEAR_LEVELS[year]
                 db().table("users").update(updates).eq("user_id", uid).execute()
+                drop_profile(uid)
                 audit(uid, "PROFILE_UPDATED", "user", uid)
                 flash("Your profile was updated.", "success")
                 return redirect(url_for("account.profile"))
@@ -209,6 +210,7 @@ def notifications():
 def read_all():
     db().table("notifications").update({"read_at": now_iso()}) \
         .eq("user_id", g.profile["user_id"]).is_("read_at", "null").execute()
+    drop_unread(g.profile["user_id"])
     return redirect(url_for("account.notifications"))
 
 
@@ -224,6 +226,7 @@ def open_notification(notification_id):
         return redirect(url_for("account.notifications"))
     db().table("notifications").update({"read_at": now_iso()}) \
         .eq("notification_id", notification_id).execute()
+    drop_unread(g.profile["user_id"])
     if rows[0].get("ticket_id"):
         return redirect(url_for("tickets.detail", ticket_id=rows[0]["ticket_id"]))
     return redirect(url_for("account.notifications"))
@@ -238,6 +241,7 @@ def open_notification(notification_id):
 def availability():
     now_available = not bool(g.profile.get("is_available", True))
     db().table("users").update({"is_available": now_available}).eq("user_id", g.profile["user_id"]).execute()
+    drop_profile(g.profile["user_id"])
     flash("You are on duty. New tickets can be assigned to you." if now_available else
           "You are away. New tickets will not be assigned to you automatically.", "success")
     return redirect(safe_next(request.form.get("next"), url_for("dashboard")))
@@ -303,6 +307,8 @@ def delete_account():
             db().table(table).delete().eq(col, uid).execute()
         except Exception:
             current_app.logger.exception("Could not clean %s", table)
+    drop_profile(uid)
+    cache_drop("dash:")
     audit(uid, "ACCOUNT_DELETED", "user", uid)
     threading.Thread(target=mailer.send_notice, args=(
         old_email, "Your HelpDesk+ account was deleted", "Account deleted", old_name,

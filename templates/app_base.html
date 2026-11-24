@@ -14,6 +14,7 @@
 
         <nav class="side-nav" aria-label="Main">
             <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' }}">Dashboard</a>
+            <a href="{{ url_for('tickets.scan_page') }}" class="{{ 'active' if ep == 'tickets.scan_page' }}">Scan QR</a>
 
             {% if role == 'REQUESTER' %}
                 <a href="{{ url_for('tickets.new_ticket') }}" class="{{ 'active' if ep == 'tickets.new_ticket' }}">Submit a Ticket</a>

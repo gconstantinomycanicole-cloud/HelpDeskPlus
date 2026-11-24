@@ -37,7 +37,7 @@ def qr_target(tag):
 
 
 def qr_drawing(data, size):
-    widget = qr.QrCodeWidget(data)
+    widget = qr.QrCodeWidget(data, barLevel='M')    # M = survives about 15% damage
     x0, y0, x1, y1 = widget.getBounds()
     drawing = Drawing(size, size, transform=[size / (x1 - x0), 0, 0, size / (y1 - y0), 0, 0])
     drawing.add(widget)
@@ -56,7 +56,7 @@ def parse_asset(form, editing_id=None):
     if not tag:
         errors["asset_tag"] = "Please enter the asset tag."
     elif not TAG_RE.match(tag):
-        errors["asset_tag"] = "2-40 characters: letters, numbers and - . / only."
+        errors["asset_tag"] = "2-40 characters: letters, numbers and - . _ only."
     else:
         clash = db().table("assets").select("asset_id, asset_tag").ilike("asset_tag", tag).limit(5).execute().data or []
         if any(r["asset_tag"].upper() == tag and r["asset_id"] != editing_id for r in clash):
