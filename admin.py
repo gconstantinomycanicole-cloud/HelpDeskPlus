@@ -842,6 +842,28 @@ HEALTH_CHECKS = [
 ]
 
 
+@bp.route("/health/write-test", methods=["POST"])
+@role_required(ROLE_ADMIN)
+def health_write_test():
+    """Really saves a conversation message and deletes it again, to prove that saving works.
+    If it fails, the exact database reason is shown."""
+    try:
+        rows = db().table("tickets").select("ticket_id").limit(1).execute().data or []
+        if not rows:
+            flash("There are no tickets yet, so the message test cannot run. Submit one ticket, then try again.", "info")
+            return redirect(url_for("admin.health"))
+        saved = db().table("ticket_comments").insert({
+            "ticket_id": rows[0]["ticket_id"], "author_id": actor(),
+            "body": "System health test (removed right away)", "is_internal": True,
+        }).execute().data[0]
+        db().table("ticket_comments").delete().eq("comment_id", saved["comment_id"]).execute()
+        flash("Saving messages works: a test message was saved and removed again.", "success")
+    except Exception as exc:
+        current_app.logger.exception("Health write test failed")
+        flash(f"Saving a message FAILED. The database says: {str(exc)[:400]}", "error")
+    return redirect(url_for("admin.health"))
+
+
 def tail_log(lines=60):
     """The latest lines of logs/helpdesk.log, so errors can be read right in the browser."""
     path = os.path.join(current_app.root_path, "logs", "helpdesk.log")

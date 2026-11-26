@@ -21,6 +21,15 @@
 </div>
 
 <section class="panel" style="margin-top:16px">
+    <h3>Test saving a message</h3>
+    <p class="lead" style="margin-bottom:12px">Saves a test conversation message and removes it again. If it fails, the red message shows the exact reason.</p>
+    <form method="POST" action="{{ url_for('admin.health_write_test') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-primary">Run the message test</button>
+    </form>
+</section>
+
+<section class="panel" style="margin-top:16px">
     <h3>Recent errors</h3>
     {% if errors %}<pre class="log">{% for line in errors %}{{ line }}
 {% endfor %}</pre>
