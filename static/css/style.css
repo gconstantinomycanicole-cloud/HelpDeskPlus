@@ -191,11 +191,25 @@ input[type="password"]::-webkit-contacts-auto-fill-button { visibility: hidden; 
 /* ---------- Auth layout ---------- */
 .auth-shell { min-height: 100vh; display: grid; grid-template-columns: minmax(340px, 5fr) 7fr; }
 .brand-panel {
-  position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
+  position: sticky; top: 0; align-self: start; height: 100vh; overflow: hidden;
   color: #fff; background: linear-gradient(165deg, #0c2456 0%, #071638 100%);
   padding: 36px 44px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px;
 }
 [data-theme="dark"] .brand-panel { background: linear-gradient(165deg, #0b1d47 0%, #050d24 100%); }
+/* Light mode: the left panel turns light too (dark mode keeps the navy look above). */
+:root:not([data-theme="dark"]) .brand-panel { color: var(--navy); background: linear-gradient(165deg, #eef3fc 0%, #d9e5f7 100%); }
+:root:not([data-theme="dark"]) .brand-panel .brand,
+:root:not([data-theme="dark"]) .brand-panel .brand:hover,
+:root:not([data-theme="dark"]) .brand-panel .brand-name,
+:root:not([data-theme="dark"]) .brand-panel .glass h3,
+:root:not([data-theme="dark"]) .brand-panel .flow strong { color: var(--navy); }
+:root:not([data-theme="dark"]) .brand-panel .brand-sub,
+:root:not([data-theme="dark"]) .brand-panel .brand-copy > p,
+:root:not([data-theme="dark"]) .brand-panel .flow span,
+:root:not([data-theme="dark"]) .brand-panel .brand-note { color: #3d4d75; }
+:root:not([data-theme="dark"]) .brand-panel .brand-foot { color: #55658c; }
+:root:not([data-theme="dark"]) .brand-panel .glass { background: rgba(255,255,255,.75); border-color: rgba(12,36,86,.12); }
+:root:not([data-theme="dark"]) .brand-panel .flow li:not(:last-child)::after { background: rgba(12,36,86,.18); }
 .brand-panel::before {
   content: ""; position: absolute; width: 560px; height: 560px; right: -230px; bottom: -190px;
   background: url("../img/mpc-logo.png") center / contain no-repeat; opacity: .08; pointer-events: none;
@@ -386,6 +400,7 @@ input[type="password"]::-webkit-contacts-auto-fill-button { visibility: hidden; 
 
 /* ---------- Responsive ---------- */
 @media (max-height: 760px) { .brand-panel .glass { display: none; } }
+@media (max-height: 560px) { .brand-panel .brand-note, .brand-panel .brand-copy > p { display: none; } }
 @media (max-width: 980px) {
   .auth-shell { grid-template-columns: 1fr; }
   .brand-panel { position: relative; height: auto; overflow: visible; padding: 22px 24px; }
