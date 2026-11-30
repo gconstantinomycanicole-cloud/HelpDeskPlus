@@ -78,7 +78,7 @@ SECURITY_QUESTIONS = {
 
 PROFILE_COLUMNS = (
     "user_id, full_name, first_name, middle_initial, surname, username, email, "
-    "role, status, user_type, id_number, department, year_level, phone, "
+    "role, status, user_type, id_number, department, year_level, "
     "created_at, last_login_at, is_available, consent_at"
 )
 

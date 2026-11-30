@@ -45,20 +45,16 @@ def profile():
     year_key = next((k for k, v in YEAR_LEVELS.items() if v == me.get("year_level")), "")
     values = {
         "first_name": first, "middle_initial": mi or "", "surname": last,
-        "no_middle": not mi, "phone": me.get("phone") or "",
+        "no_middle": not mi,
         "department": me.get("department") or "", "year_level": year_key,
     }
 
     if request.method == "POST":
         f = request.form
         values, full_name = parse_name(f, errors)
-        phone_raw = f.get("phone", "")
-        phone, phone_err = normalize_phone(phone_raw)
-        if phone_err:
-            errors["phone"] = phone_err
         department = title_phrase(f.get("department", ""))
         year = f.get("year_level", "")
-        values.update(phone=phone_raw, department=department, year_level=year)
+        values.update(department=department, year_level=year)
 
         if needs_department or department:
             if not department:
@@ -73,7 +69,7 @@ def profile():
                 updates = {
                     "full_name": full_name, "first_name": values["first_name"],
                     "middle_initial": values["middle_initial"] or None,
-                    "surname": values["surname"], "phone": phone,
+                    "surname": values["surname"],
                     "department": department or None,
                 }
                 if is_student:
@@ -298,7 +294,7 @@ def delete_account():
     db().table("users").update({
         "full_name": "Deleted User", "first_name": None, "middle_initial": None, "surname": None,
         "username": f"deleted_{short}", "email": f"deleted-{short}@deleted.invalid",
-        "phone": None, "id_number": None, "department": None, "year_level": None,
+        "id_number": None, "department": None, "year_level": None,
         "status": STATUS_DELETED, "deleted_at": now_iso(), "is_available": False,
     }).eq("user_id", uid).execute()
     for table, col in (("security_answers", "user_id"), ("password_reset_tokens", "user_id"),

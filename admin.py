@@ -65,12 +65,12 @@ def users_export():
     out.write("\ufeff")  # lets Excel read accents correctly
     writer = csv.writer(out)
     writer.writerow(["Full name", "Username", "Email", "Role", "Type", "ID number",
-                     "Department / Program", "Year level", "Phone", "Status", "Registered"])
+                     "Department / Program", "Year level", "Status", "Registered"])
     for u in fetch_users():
         writer.writerow([csv_safe(x) for x in (
             u.get("full_name"), u.get("username"), u.get("email"), role_of(u),
             role_label(u), u.get("id_number"), u.get("department"), u.get("year_level"),
-            u.get("phone"), status_of(u), fmt_dt(u.get("created_at")),
+            status_of(u), fmt_dt(u.get("created_at")),
         )])
     audit(actor(), "USERS_EXPORTED", "report")
     return Response(out.getvalue(), mimetype="text/csv", headers={
@@ -146,7 +146,7 @@ def user_edit(user_id):
     year_key = next((k for k, v in YEAR_LEVELS.items() if v == person.get("year_level")), "")
     values = {
         "first_name": first, "middle_initial": mi or "", "surname": last, "no_middle": not mi,
-        "phone": person.get("phone") or "", "id_number": person.get("id_number") or "",
+        "id_number": person.get("id_number") or "",
         "department": person.get("department") or "", "year_level": year_key,
         "role": role_of(person),
     }
@@ -154,15 +154,11 @@ def user_edit(user_id):
     if request.method == "POST":
         f = request.form
         values, full_name = parse_name(f, errors)
-        phone_raw = f.get("phone", "")
-        phone, phone_err = normalize_phone(phone_raw)
-        if phone_err:
-            errors["phone"] = phone_err
         id_number = f.get("id_number", "").strip().upper()
         department = title_phrase(f.get("department", ""))
         year = f.get("year_level", "")
         role = role_of(person) if is_self else f.get("role", "").upper()
-        values.update(phone=phone_raw, id_number=id_number, department=department,
+        values.update(id_number=id_number, department=department,
                       year_level=year, role=role)
 
         if role not in (ROLE_REQUESTER, ROLE_STAFF, ROLE_ADMIN):
@@ -189,7 +185,7 @@ def user_edit(user_id):
                 updates = {
                     "full_name": full_name, "first_name": values["first_name"],
                     "middle_initial": values["middle_initial"] or None,
-                    "surname": values["surname"], "phone": phone,
+                    "surname": values["surname"],
                     "id_number": id_number or None, "department": department or None,
                     "role": role,
                 }
@@ -824,7 +820,7 @@ def announcement_delete(announcement_id):
 #  System health: what is set up, what is missing                    #
 # ------------------------------------------------------------------ #
 HEALTH_CHECKS = [
-    ("users", "user_id, role, status, user_type, id_number, department, year_level, phone, first_name, is_available, consent_at, deleted_at"),
+    ("users", "user_id, role, status, user_type, id_number, department, year_level, first_name, is_available, consent_at, deleted_at"),
     ("categories", "category_id, category_name, is_active"),
     ("tickets", "ticket_id, due_at, response_due_at, first_response_at, asset_id, source, created_by, rating, resolution_notes"),
     ("ticket_details", "ticket_id, is_overdue, is_response_late, asset_tag, created_by_name"),

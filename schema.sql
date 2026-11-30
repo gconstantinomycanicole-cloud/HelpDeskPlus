@@ -30,7 +30,7 @@ alter table public.users add column if not exists year_level     text;
 alter table public.users add column if not exists first_name     text;
 alter table public.users add column if not exists middle_initial text;
 alter table public.users add column if not exists surname        text;
-alter table public.users add column if not exists phone          text;
+alter table public.users drop column if exists phone;
 alter table public.users add column if not exists approved_by    uuid references public.users(user_id) on delete set null;
 alter table public.users add column if not exists approved_at    timestamptz;
 alter table public.users add column if not exists last_login_at  timestamptz;

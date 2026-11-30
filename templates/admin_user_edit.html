@@ -12,12 +12,8 @@
         <form method="POST" novalidate data-form>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {{ name_fields(values, errors) }}
-            <div class="form-grid">
-                {{ field('id_number', 'ID Number', value=values.id_number, error=errors.id_number,
-                         placeholder='Student number or employee ID', validate='idopt', fmt='id', maxlength=20) }}
-                {{ field('phone', 'Mobile Number', value=values.phone, error=errors.phone,
-                         placeholder='e.g. 0917 123 4567', validate='phone', fmt='phone', maxlength=20) }}
-            </div>
+            {{ field('id_number', 'ID Number', value=values.id_number, error=errors.id_number,
+                     placeholder='Student number or employee ID', validate='idopt', fmt='id', maxlength=20) }}
             {{ field('department', 'Program / College / Office', value=values.department, error=errors.department,
                      placeholder='e.g. College of Engineering', validate='deptopt', fmt='phrase', maxlength=80) }}
             {% if is_student %}
