@@ -231,6 +231,9 @@ def user_send_reset(user_id):
     person = load_profile(user_id)
     if not person:
         abort(404)
+    if status_of(person) == STATUS_DELETED:
+        flash("This account was deleted by its owner, so no email can be sent to it.", "error")
+        return redirect(url_for("admin.users"))
     try:
         token = create_reset_token(user_id)
         if token is None:

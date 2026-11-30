@@ -79,7 +79,7 @@ SECURITY_QUESTIONS = {
 PROFILE_COLUMNS = (
     "user_id, full_name, first_name, middle_initial, surname, username, email, "
     "role, status, user_type, id_number, department, year_level, "
-    "created_at, last_login_at, is_available, consent_at"
+    "created_at, last_login_at, is_available, consent_at, deleted_at"
 )
 
 YEAR_LEVELS = {
@@ -375,6 +375,10 @@ def role_of(profile):
     return ROLE_REQUESTER
 
 def status_of(profile):
+    # An account its owner deleted always counts as deleted, even if its status
+    # label was changed afterwards.
+    if profile.get("deleted_at") or (profile.get("email") or "").endswith("@deleted.invalid"):
+        return STATUS_DELETED
     return (profile.get("status") or STATUS_PENDING).strip().upper()
 
 def role_label(profile):
