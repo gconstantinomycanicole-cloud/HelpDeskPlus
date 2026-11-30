@@ -216,6 +216,8 @@ def parse_affiliation(form, user_type, errors):
             errors[key] = f"Please enter your {label}."
         elif not ID_RE.match(vals[key]):
             errors[key] = "3-20 characters: letters, numbers and hyphens only."
+        elif not re.search(r"[0-9]", vals[key]):
+            errors[key] = "Your ID must include at least one number, e.g. 2024-00123."
 
     def check_text(key, label):
         if not vals[key]:
@@ -256,8 +258,22 @@ def password_error(pw):
     )
     return "" if ok else "Password does not meet all the requirements."
 
+ANSWER_MIN = 2
+ANSWER_MAX = 60   # keep equal to maxlength on the answer fields in the forms
+
 def normalize_answer(value):
-    return " ".join(value.lower().split())
+    """One standard form for a security answer: same letter encoding (NFC),
+    no capitals, single spaces. Used both when saving and when checking."""
+    return " ".join(unicodedata.normalize("NFC", value or "").lower().split())
+
+def answer_error(value, required_message="Please provide an answer."):
+    """Server-side rule for a security answer. Returns '' when it is fine."""
+    cleaned = normalize_answer(value)
+    if len(cleaned) < ANSWER_MIN:
+        return required_message
+    if len(cleaned) > ANSWER_MAX:
+        return f"Please keep the answer to {ANSWER_MAX} characters or fewer."
+    return ""
 
 # ------------------------------------------------------------------ #
 #  Supabase helpers                                                  #

@@ -169,6 +169,8 @@ def user_edit(user_id):
             errors["role"] = "Choose a role."
         if id_number and not ID_RE.match(id_number):
             errors["id_number"] = "3-20 characters: letters, numbers and hyphens only."
+        elif id_number and not re.search(r"[0-9]", id_number):
+            errors["id_number"] = "The ID must include at least one number, e.g. 2024-00123."
         if department and not DEPT_RE.match(department):
             errors["department"] = "Use letters, numbers and basic punctuation (2-80 characters)."
         if is_student and year and year not in YEAR_LEVELS:

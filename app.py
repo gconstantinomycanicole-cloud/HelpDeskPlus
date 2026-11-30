@@ -282,8 +282,9 @@ def register():
         for i in (1, 2, 3):
             if questions[i - 1] not in SECURITY_QUESTIONS:
                 errors[f"question_{i}"] = "Select a security question."
-            if len(normalize_answer(answers[i - 1])) < 2:
-                errors[f"answer_{i}"] = "Please provide an answer."
+            problem = answer_error(answers[i - 1])
+            if problem:
+                errors[f"answer_{i}"] = problem
         if len(set(questions)) < 3 and not any(
             f"question_{i}" in errors for i in (1, 2, 3)
         ):
@@ -650,8 +651,9 @@ def forgot_verify():
     if request.method == "POST":
         answers = [request.form.get(f"answer_{i}", "") for i in (1, 2, 3)]
         for i in (1, 2, 3):
-            if not normalize_answer(answers[i - 1]):
-                errors[f"answer_{i}"] = "Please answer this question."
+            problem = answer_error(answers[i - 1], "Please answer this question.")
+            if problem:
+                errors[f"answer_{i}"] = problem
 
         if not errors:
             matches = [
