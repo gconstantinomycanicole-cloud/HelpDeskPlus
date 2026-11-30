@@ -1,0 +1,22 @@
+{% extends "base_auth.html" %}
+{% block title %}Email Confirmed{% endblock %}
+{% block auth_content %}
+<div id="confirm-ok">
+    <h1>Email confirmed</h1>
+    <p class="lead">Thank you. Your email address is now verified. An administrator will review your account next, and we will email you once it is approved. After that you can log in.</p>
+    <div class="btn-row">
+        <a class="btn btn-primary" href="{{ url_for('login') }}">Go to login</a>
+    </div>
+</div>
+
+<div id="confirm-bad" hidden>
+    <h1>This link did not work</h1>
+    <p class="lead">The confirmation link is invalid or has expired. If you already confirmed your email, you can simply log in. Otherwise please contact the IT office for help.</p>
+    <div class="btn-row">
+        <a class="btn btn-primary" href="{{ url_for('login') }}">Go to login</a>
+    </div>
+</div>
+
+<a class="back-link" href="{{ url_for('home') }}">Back to home</a>
+<script src="{{ url_for('static', filename='js/confirmed.js') }}"></script>
+{% endblock %}

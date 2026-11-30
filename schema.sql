@@ -1,12 +1,70 @@
 -- =====================================================================
 --  HelpDesk+  |  Marikina Polytechnic College
---  Database setup / upgrade for Supabase (PostgreSQL)
+--  Database setup for Supabase (PostgreSQL): builds the whole database on a new
+--  project, and upgrades an existing one.
 --
---  * Safe to run more than once. It never deletes your data.
+--  * Safe to run more than once. It never deletes your data (the only exception:
+--    it removes the retired mobile-number column, which the system no longer collects).
 --  * Run the WHOLE file in:  Supabase > SQL Editor > New query > Run
 --  * If the app shows "Internal Server Error", run this file again, then
 --    open  Admin > System Health  to see what is still missing.
 -- =====================================================================
+
+
+-- ---------------------------------------------------------------------
+-- A. Core tables (only created when missing, so an existing database is left alone;
+--    later sections add the remaining columns, rules, indexes and triggers)
+-- ---------------------------------------------------------------------
+create table if not exists public.users (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  full_name   text not null,
+  username    text not null,
+  email       text not null,
+  role        text not null default 'REQUESTER' check (role in ('REQUESTER', 'STAFF', 'ADMIN')),
+  status      text not null default 'PENDING',
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.categories (
+  category_id    bigint generated always as identity primary key,
+  category_name  text not null unique,
+  description    text,
+  created_at     timestamptz not null default now()
+);
+
+create table if not exists public.tickets (
+  ticket_id            bigint generated always as identity primary key,
+  ticket_number        text not null unique,          -- default is set in section 4
+  requester_id         uuid   not null references public.users(user_id),
+  category_id          bigint not null references public.categories(category_id),
+  assigned_staff_id    uuid references public.users(user_id) on delete set null,
+  title                text not null,
+  description          text not null,
+  location             text,
+  priority             text not null default 'NORMAL' check (priority in ('LOW', 'NORMAL', 'HIGH', 'URGENT')),
+  status               text not null default 'OPEN',
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  resolved_at          timestamptz,
+  resolution_summary   text,
+  requester_updated_at timestamptz
+);
+
+create table if not exists public.ticket_history (
+  history_id        bigint generated always as identity primary key,
+  ticket_id         bigint not null references public.tickets(ticket_id) on delete cascade,
+  updated_by        uuid references public.users(user_id) on delete set null,
+  previous_status   text,
+  new_status        text,
+  notes             text,
+  updated_at        timestamptz not null default now(),
+  action_type       text not null default 'STATUS_CHANGE',
+  previous_priority text,
+  new_priority      text,
+  previous_assignee uuid,
+  new_assignee      uuid,
+  metadata          jsonb not null default '{}'::jsonb
+);
 
 
 -- ---------------------------------------------------------------------

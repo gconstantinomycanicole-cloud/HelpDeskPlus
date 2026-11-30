@@ -313,17 +313,24 @@ def register():
 
         if not errors:
             try:
+                options = {"data": {
+                    "full_name": full_name,
+                    "username": username,
+                    "first_name": values["first_name"],
+                    "middle_initial": values["middle_initial"],
+                    "surname": values["surname"],
+                    "user_type": user_type,
+                }}
+                # After the person opens the confirmation email they land on our
+                # "email confirmed" page (the address must be in Supabase > Authentication
+                # > URL Configuration > Redirect URLs).
+                confirmed_url = safe_app_url("email_confirmed")
+                if confirmed_url:
+                    options["email_redirect_to"] = confirmed_url
                 result = get_supabase().auth.sign_up({
                     "email": email,
                     "password": password,
-                    "options": {"data": {
-                        "full_name": full_name,
-                        "username": username,
-                        "first_name": values["first_name"],
-                        "middle_initial": values["middle_initial"],
-                        "surname": values["surname"],
-                        "user_type": user_type,
-                    }},
+                    "options": options,
                 })
 
                 if result.user is None or result.user.identities == []:
@@ -915,6 +922,12 @@ def logout():
 @app.route("/privacy")
 def privacy():
     return render_template("privacy.html")
+
+
+@app.route("/email-confirmed")
+def email_confirmed():
+    """Where the confirmation email sends people. The page itself shows the result."""
+    return render_template("email_confirmed.html")
 
 
 @app.route("/guide")

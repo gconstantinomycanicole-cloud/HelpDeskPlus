@@ -90,6 +90,10 @@ def set_status(user_id):
     else:
         try:
             person = load_profile(user_id)
+            if person and status_of(person) == STATUS_DELETED:
+                flash("This account was deleted by its owner and cannot be restored. "
+                      "The person can register again with the same email.", "error")
+                return redirect(target)
             updates = {"status": new_status}
             if new_status == STATUS_ACTIVE and person and status_of(person) in (
                     STATUS_PENDING, STATUS_REJECTED):
@@ -130,6 +134,9 @@ def user_edit(user_id):
     person = load_profile(user_id)
     if not person:
         abort(404)
+    if status_of(person) == STATUS_DELETED:
+        flash("This account was deleted by its owner, so it can no longer be edited.", "info")
+        return redirect(url_for("admin.users"))
     is_self = user_id == session.get("user_id")
     is_student = bool(person.get("year_level")) or (person.get("user_type") or "") == "STUDENT"
     errors = {}

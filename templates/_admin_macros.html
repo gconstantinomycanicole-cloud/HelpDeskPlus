@@ -19,6 +19,8 @@
     {{ status_form(user, 'DISABLED', 'Disable', 'btn-line-danger', next_url, 'Disable this account? The user will be logged out.') }}
 {% elif s == 'REJECTED' %}
     {{ status_form(user, 'ACTIVE', 'Approve', 'btn-ok', next_url) }}
+{% elif s == 'DELETED' %}
+    <small class="muted">Deleted by user</small>
 {% else %}
     {{ status_form(user, 'ACTIVE', 'Enable', 'btn-ok', next_url) }}
 {% endif %}
