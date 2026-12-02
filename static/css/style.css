@@ -712,3 +712,82 @@ pre.log { margin: 0; max-height: 280px; overflow: auto; font-size: 12px; line-he
 :root:not([data-theme="dark"]) .nav-title { color: #55658c; }
 :root:not([data-theme="dark"]) .side-foot,
 :root:not([data-theme="dark"]) .side-foot a { color: #55658c; }
+
+/* =====================================================================
+   PHONES ONLY. Applies to a narrow browser window AND to a phone showing the
+   "desktop site" (phone screen 600px or less). Tablet and desktop screens keep
+   the layouts above unchanged.
+   ===================================================================== */
+/* A phone in "desktop site" mode lays the page out about 980px wide and then shrinks it;
+   zoom brings it back to a readable size, and the rules below give it the phone layout. */
+@media (max-device-width: 600px) and (min-width: 641px) {
+  html { zoom: 2.2; }
+}
+@media (max-width: 640px), (max-device-width: 600px) {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .auth-shell, .app-shell { min-height: 0; }
+
+  /* one column everywhere */
+  .form-grid, .name-grid, .pw-rules, .steps ol, .features, .panels, .settings-grid,
+  .detail-grid, .scan-grid, .skill-grid, .cat-row, .target-row { grid-template-columns: 1fr; }
+  .target-head { display: none; }
+  .target-row label { position: static; width: auto; height: auto; clip: auto; }
+  .bars li { grid-template-columns: 90px 1fr 30px; }
+
+  /* landing page */
+  .site-nav { padding: 12px 4%; gap: 10px; flex-wrap: wrap; }
+  .site-nav .brand img { width: 40px; height: 40px; }
+  .site-nav .brand-sub { display: none; }
+  .site-nav .nav-actions .btn { padding: 9px 12px; font-size: 14px; }
+  .hero { padding: 48px 6% 64px; }
+  .hero h1 { max-width: none; }
+  .hero p { font-size: 16px; }
+  .hero::before { width: 380px; height: 380px; right: -150px; }
+
+  /* sign in / register */
+  .form-panel { padding: 24px 14px; }
+  .auth-card h1 { font-size: 26px; }
+  .btn-row { flex-wrap: wrap; }
+
+  /* signed-in pages */
+  .sidebar { padding: 10px 14px; gap: 10px; }
+  :root:not([data-theme="dark"]) .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
+  .sidebar .brand img { width: 36px; height: 36px; }
+  .nav-title { display: none; }
+  .side-nav { padding-bottom: 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .side-nav::-webkit-scrollbar { display: none; }
+  .topbar { padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
+  .topbar h1 { font-size: 18px; }
+  .user-meta { display: none; }
+  .page { padding: 18px 14px; }
+  .greeting h2 { font-size: 23px; }
+  .page-head { align-items: flex-start; }
+  .panel { padding: 18px; }
+  .stat { padding: 14px; }
+  .stat .num { font-size: 26px; }
+  .panel dl { grid-template-columns: 100px 1fr; }
+  .panel dd { overflow-wrap: anywhere; }
+
+  /* lists and tables: keep their layout, scroll sideways inside the box */
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+  .table th, .table td { padding: 10px 12px; font-size: 14px; }
+  .toolbar { flex-wrap: wrap; }
+  .toolbar input[type=search] { max-width: none; width: 100%; }
+  .filters input[type=search], .filters input[type=date], .filters select { flex: 1 1 100%; min-width: 0; width: 100%; }
+
+  /* easier to tap; 16px text stops iPhones zooming in when a box is selected */
+  .btn { min-height: 44px; }
+  .btn-sm { min-height: 38px; }
+  .side-nav a, .side-nav span { padding: 10px 14px; }
+  .field input, .field select, .field textarea,
+  .filters input, .filters select, .toolbar input[type=search] { font-size: 16px; }
+
+  /* pop-up windows */
+  .dialog { width: calc(100% - 28px); max-width: 420px; padding: 20px; }
+  .dialog-actions { flex-direction: column-reverse; }
+  .dialog-actions .btn { width: 100%; }
+}
+
+/* "Online now" dot (Office Hours and Team page) */
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #9aa5bd; margin-right: 8px; vertical-align: middle; }
+.dot-on { background: #1f9d55; box-shadow: 0 0 0 3px rgba(31,157,85,.2); }

@@ -202,7 +202,9 @@ def render_list(scope, heading, subtitle, default_assign="all"):
     if scope == "mine":
         query = query.order("created_at", desc=True)
     else:
-        query = query.order("due_at").order("created_at", desc=True)
+        # most urgent first (a ticket that waited past its response target moves up),
+        # then the earliest deadline, then the oldest ticket
+        query = query.order("queue_rank").order("due_at").order("created_at")
 
     offset = (f["page"] - 1) * PAGE_SIZE
     result = query.range(offset, offset + PAGE_SIZE - 1).execute()
@@ -237,7 +239,7 @@ def queue():
         return render_list("queue", "All Tickets",
                            "Review, assign and follow every ticket.", "all")
     return render_list("queue", "Ticket Queue",
-                       "Pick up new tickets. Earliest deadline first.", "unassigned")
+                       "Pick up new tickets. Most urgent first, then oldest. Tickets that wait too long move up.", "unassigned")
 
 
 @bp.route("/assigned")
@@ -305,15 +307,18 @@ def check_outage(row):
 
 
 def create_ticket(requester_id, created_by, source, values, asset):
-    """Insert the ticket, then assign it automatically if that is switched on."""
+    """Tickets are accepted at any hour. The ticket is saved, then given to a technician who is
+    on duty and online (if there is one); otherwise it waits in the queue. Response targets count
+    office hours only."""
     now = datetime.now(timezone.utc)
+    after_hours = not is_open_at(now)
     row = db().table("tickets").insert({
         "requester_id": requester_id, "created_by": created_by, "source": source,
         "category_id": int(values["category_id"]), "title": values["title"],
         "description": values["description"], "location": values["location"],
-        "priority": values["priority"],
-        "due_at": (now + timedelta(hours=sla_hours(values["priority"]))).isoformat(),
-        "response_due_at": (now + timedelta(hours=response_hours(values["priority"]))).isoformat(),
+        "priority": values["priority"], "after_hours": after_hours,
+        "due_at": add_working_hours(now, sla_hours(values["priority"])).isoformat(),
+        "response_due_at": add_working_hours(now, response_hours(values["priority"])).isoformat(),
         "asset_id": asset["asset_id"] if asset else None,
     }).execute().data[0]
     ticket_id, number = row["ticket_id"], row["ticket_number"]
@@ -331,7 +336,7 @@ def create_ticket(requester_id, created_by, source, values, asset):
                 ).eq("ticket_id", ticket_id).execute()
                 record_history(ticket_id, None, "ASSIGNED", "OPEN", "ASSIGNED",
                                f"Automatically assigned to {tech['full_name']} "
-                               f"(available and least busy)")
+                               f"(on duty, online and least busy)")
                 notify_user(tech["user_id"], f"Ticket {number} assigned to you",
                             f"\"{values['title']}\" ({PRIORITIES[values['priority']]} priority) "
                             f"was assigned to you automatically.", ticket_id)
@@ -339,14 +344,33 @@ def create_ticket(requester_id, created_by, source, values, asset):
     except Exception:
         current_app.logger.exception("Automatic assignment failed")
 
+    notice = ""
     if not assigned_to:
         notify_roles([ROLE_STAFF, ROLE_ADMIN], f"New ticket {number}",
-                     f"{values['title']} ({PRIORITIES[values['priority']]} priority)", ticket_id)
+                     f"{values['title']} ({PRIORITIES[values['priority']]} priority)"
+                     + (" - received outside office hours" if after_hours else ""), ticket_id)
+        if after_hours:
+            why = f"Our IT office is closed right now (open {office_summary()})."
+        elif setting_on("auto_assign"):
+            why = "All technicians are busy or away right now."
+        else:
+            why = "Your ticket is waiting for a technician to pick it up."
+        notice = (f"{why} Your ticket is in the queue by priority ({PRIORITIES[values['priority']]}) and will be "
+                  f"picked up in order. We expect a first response by {fmt_dt(row['response_due_at'])} "
+                  f"({tz_label()}). Response times count office hours only.")
+        if values["priority"] == "URGENT":
+            alert_admins(f"Urgent ticket {number} is waiting",
+                         f"\"{values['title']}\" is urgent and no technician could take it "
+                         f"{'(office closed)' if after_hours else '(none on duty and online)'}. Please check it.",
+                         ticket_id)
     msg = f"We received your ticket \"{values['title']}\"."
     if assigned_to:
         msg += f" {assigned_to['full_name']} has been assigned to help you."
+    elif notice and setting_on("after_hours_reply"):
+        msg += " " + notice
     notify_user(requester_id, f"Ticket {number} received", msg + " You will be updated here and by email.", ticket_id)
     check_outage({**row, "location": values["location"], "category_id": int(values["category_id"])})
+    row["queue_notice"] = notice if setting_on("after_hours_reply") else ""
     return row
 
 
@@ -361,6 +385,10 @@ def new_ticket():
     category_map = {str(c["category_id"]): c["category_name"] for c in categories}
     errors, values = {}, {}
     uid = g.profile["user_id"]
+
+    if request.method == "GET" and not is_open_at() and setting_on("after_hours_reply"):
+        flash(f"Our IT office is closed right now (open {office_summary()}). You can still send your "
+              f"ticket. It joins the queue by priority, and response times count office hours only.", "info")
 
     if request.method == "GET" and request.args.get("asset"):
         tag = request.args["asset"].strip().upper()
@@ -386,6 +414,8 @@ def new_ticket():
             try:
                 row = create_ticket(uid, uid, "WEB", values, asset)
                 flash(f"Ticket {row['ticket_number']} was submitted. Keep this number for reference.", "success")
+                if row.get("queue_notice"):
+                    flash(row["queue_notice"], "info")
                 return back(row["ticket_id"])
             except Exception:
                 current_app.logger.exception("Ticket creation failed")

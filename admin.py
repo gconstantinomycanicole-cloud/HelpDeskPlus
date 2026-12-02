@@ -3,6 +3,7 @@ import csv
 import io
 import os
 import re
+import threading
 from datetime import datetime, timedelta
 
 from flask import (
@@ -94,6 +95,9 @@ def set_status(user_id):
                 flash("This account was deleted by its owner and cannot be restored. "
                       "The person can register again with the same email.", "error")
                 return redirect(target)
+            if person and is_main_admin(person) and new_status != STATUS_ACTIVE:
+                flash("The main administrator account cannot be disabled or rejected.", "error")
+                return redirect(target)
             updates = {"status": new_status}
             if new_status == STATUS_ACTIVE and person and status_of(person) in (
                     STATUS_PENDING, STATUS_REJECTED):
@@ -136,6 +140,9 @@ def user_edit(user_id):
         abort(404)
     if status_of(person) == STATUS_DELETED:
         flash("This account was deleted by its owner, so it can no longer be edited.", "info")
+        return redirect(url_for("admin.users"))
+    if is_main_admin(person) and user_id != session.get("user_id"):
+        flash("The main administrator account can only be edited by its owner.", "error")
         return redirect(url_for("admin.users"))
     is_self = user_id == session.get("user_id")
     is_student = bool(person.get("year_level")) or (person.get("user_type") or "") == "STUDENT"
@@ -223,6 +230,190 @@ def user_edit(user_id):
         is_self=is_self, is_student=is_student, year_levels=YEAR_LEVELS,
         all_categories=all_categories, skills=skills,
     )
+
+
+@bp.route("/users/<user_id>/delete", methods=["POST"])
+@role_required(ROLE_ADMIN)
+@guarded
+def user_delete(user_id):
+    """An administrator deletes another account. Personal details are erased, ticket records stay
+    without the person's name. Admin accounts can only be deleted by another admin, and the
+    main administrator cannot be deleted at all."""
+    back = redirect(safe_next(request.form.get("next"), url_for("admin.users")))
+    person = load_profile(user_id)
+    if not person:
+        abort(404)
+    if user_id == session.get("user_id"):
+        flash("You cannot delete your own account here. Ask another administrator to remove it.", "error")
+        return back
+    if status_of(person) == STATUS_DELETED:
+        flash("This account is already deleted.", "info")
+        return back
+    if is_main_admin(person):
+        flash("The main administrator account cannot be deleted.", "error")
+        return back
+
+    role = role_of(person)
+    if role == ROLE_REQUESTER:
+        blocking = (
+            db().table("tickets").select("ticket_id").eq("requester_id", user_id)
+            .in_("status", list(ACTIVE_STATUSES)).limit(1).execute()
+        ).data or []
+        if blocking:
+            flash("This person still has unfinished tickets. Resolve or close them first, then delete the account.", "error")
+            return back
+
+    released = 0
+    if role in (ROLE_STAFF, ROLE_ADMIN):
+        # their unfinished tickets go back to the queue so nothing is left without an owner
+        mine = (
+            db().table("tickets").select("ticket_id, status").eq("assigned_staff_id", user_id)
+            .in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"]).limit(500).execute()
+        ).data or []
+        for t in mine:
+            db().table("tickets").update({"assigned_staff_id": None, "status": "OPEN"}) \
+                .eq("ticket_id", t["ticket_id"]).execute()
+            record_history(t["ticket_id"], actor(), "STATUS_CHANGE", t["status"], "OPEN",
+                           "Returned to the queue because the technician's account was removed")
+            released += 1
+
+    old_email, old_name = person["email"], person.get("full_name") or "there"
+    erase_account(person)
+    audit(actor(), "ACCOUNT_DELETED_BY_ADMIN", "user", user_id, role=role, tickets_returned=released)
+    if released:
+        maybe_assign_waiting(force=True)
+    threading.Thread(target=mailer.send_notice, args=(
+        old_email, "Your HelpDesk+ account was deleted", "Account deleted", old_name,
+        "Your HelpDesk+ account was deleted by an administrator and your personal details were erased. "
+        "Ticket records are kept without your name so the school keeps its service history.",
+        "", current_app.debug), daemon=True).start()
+    flash("Account deleted." + (f" {released} unfinished ticket(s) went back to the queue." if released else ""),
+          "success")
+    return back
+
+
+# ------------------------------------------------------------------ #
+#  Office hours, holidays and who is online                          #
+# ------------------------------------------------------------------ #
+@bp.route("/hours", methods=["GET", "POST"])
+@role_required(ROLE_ADMIN)
+def hours():
+    errors = {}
+    days, start, end = office_config()
+    values = {"days": days, "start": start.strftime("%H:%M"), "end": end.strftime("%H:%M"),
+              "reply": setting_on("after_hours_reply")}
+
+    if request.method == "POST":
+        f = request.form
+        picked = {int(x) for x in f.getlist("days") if x.isdigit() and 1 <= int(x) <= 7}
+        open_t = parse_clock(f.get("start", ""), None)
+        close_t = parse_clock(f.get("end", ""), None)
+        values = {"days": picked, "start": f.get("start", ""), "end": f.get("end", ""),
+                  "reply": f.get("reply") == "on"}
+        if not picked:
+            errors["days"] = "Choose at least one working day."
+        if open_t is None:
+            errors["start"] = "Enter the opening time."
+        if close_t is None:
+            errors["end"] = "Enter the closing time."
+        if open_t is not None and close_t is not None and close_t <= open_t:
+            errors["end"] = "Closing time must be later than the opening time."
+        if not errors:
+            try:
+                save_settings({
+                    "office_days": ",".join(str(d) for d in sorted(picked)),
+                    "office_start": open_t.strftime("%H:%M"), "office_end": close_t.strftime("%H:%M"),
+                    "after_hours_reply": "true" if values["reply"] else "false",
+                }, actor())
+                audit(actor(), "OFFICE_HOURS_UPDATED", "settings", None,
+                      days=",".join(str(d) for d in sorted(picked)),
+                      opens=open_t.strftime("%H:%M"), closes=close_t.strftime("%H:%M"))
+                flash("Office hours saved. New tickets use them from now on.", "success")
+                return redirect(url_for("admin.hours"))
+            except Exception:
+                current_app.logger.exception("Saving office hours failed")
+                errors["form"] = "Could not save the office hours."
+
+    # the team: who is on duty, who is online right now
+    people = (
+        db().table("users").select("user_id, full_name, username, email, role, is_available, last_seen_at")
+        .in_("role", [ROLE_STAFF, ROLE_ADMIN]).eq("status", STATUS_ACTIVE).execute()
+    ).data or []
+    busy = (
+        db().table("tickets").select("assigned_staff_id")
+        .in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"]).limit(5000).execute()
+    ).data or []
+    counts = {}
+    for t in busy:
+        counts[t["assigned_staff_id"]] = counts.get(t["assigned_staff_id"], 0) + 1
+    open_now = is_open_at()
+    team = []
+    for p in people:
+        online = is_online(p)
+        if p["role"] == ROLE_ADMIN:
+            duty = "Administrator"
+        elif not p.get("is_available", True):
+            duty = "Away (switched off)"
+        elif open_now:
+            duty = "On duty"
+        else:
+            duty = "Off hours"
+        team.append({"name": p.get("full_name") or p.get("username"), "role": p["role"], "online": online,
+                     "seen": last_seen_text(p), "duty": duty, "open_tickets": counts.get(p["user_id"], 0),
+                     "main": is_main_admin(p)})
+    team.sort(key=lambda p: (not p["online"], p["role"] != ROLE_STAFF, (p["name"] or "").lower()))
+
+    waiting = (
+        db().table("tickets").select("ticket_id").eq("status", "OPEN")
+        .is_("assigned_staff_id", "null").limit(500).execute()
+    ).data or []
+    today = datetime.now(local_tz()).date()
+    closures = sorted((d, r) for d, r in office_closures().items() if d >= today)
+    return render_template(
+        "admin_hours.html", errors=errors, values=values, weekdays=WEEKDAY_NAMES, team=team,
+        office=office_status(), waiting=len(waiting), closures=closures, tz=tz_label(),
+        main_admin_set=any(p["main"] for p in team),
+    )
+
+
+@bp.route("/hours/closure", methods=["POST"])
+@role_required(ROLE_ADMIN)
+@guarded
+def closure_add():
+    raw = request.form.get("closure_date", "").strip()
+    reason = cap_first(request.form.get("reason", ""))
+    try:
+        day = datetime.strptime(raw, "%Y-%m-%d").date()
+    except ValueError:
+        flash("Choose a valid date for the closed day.", "error")
+        return redirect(url_for("admin.hours"))
+    if day < datetime.now(local_tz()).date():
+        flash("Choose today or a later date.", "error")
+    elif len(reason) > 80:
+        flash("Please keep the reason under 80 characters.", "error")
+    else:
+        db().table("office_closures").upsert(
+            {"closure_date": day.isoformat(), "reason": reason, "created_by": actor()},
+            on_conflict="closure_date").execute()
+        cache_drop("closures")
+        audit(actor(), "OFFICE_CLOSURE_ADDED", "settings", day.isoformat(), reason=reason)
+        flash(f"{day.strftime('%A, %b %d, %Y').replace(' 0', ' ')} is now a closed day.", "success")
+    return redirect(url_for("admin.hours"))
+
+
+@bp.route("/hours/closure/<day>/delete", methods=["POST"])
+@role_required(ROLE_ADMIN)
+@guarded
+def closure_delete(day):
+    try:
+        parsed = datetime.strptime(day, "%Y-%m-%d").date()
+    except ValueError:
+        abort(404)
+    db().table("office_closures").delete().eq("closure_date", parsed.isoformat()).execute()
+    cache_drop("closures")
+    audit(actor(), "OFFICE_CLOSURE_REMOVED", "settings", parsed.isoformat())
+    flash("Closed day removed.", "success")
+    return redirect(url_for("admin.hours"))
 
 
 @bp.route("/users/<user_id>/send-reset", methods=["POST"])
@@ -830,10 +1021,10 @@ def announcement_delete(announcement_id):
 #  System health: what is set up, what is missing                    #
 # ------------------------------------------------------------------ #
 HEALTH_CHECKS = [
-    ("users", "user_id, role, status, user_type, id_number, department, year_level, first_name, is_available, consent_at, deleted_at"),
+    ("users", "user_id, role, status, user_type, id_number, department, year_level, first_name, is_available, consent_at, deleted_at, last_seen_at"),
     ("categories", "category_id, category_name, is_active"),
-    ("tickets", "ticket_id, due_at, response_due_at, first_response_at, asset_id, source, created_by, rating, resolution_notes"),
-    ("ticket_details", "ticket_id, is_overdue, is_response_late, asset_tag, created_by_name"),
+    ("tickets", "ticket_id, due_at, response_due_at, first_response_at, asset_id, source, created_by, rating, resolution_notes, after_hours"),
+    ("ticket_details", "ticket_id, is_overdue, is_response_late, asset_tag, created_by_name, queue_rank, after_hours"),
     ("ticket_history", "history_id, action, updated_by"),
     ("ticket_comments", "comment_id, is_internal"),
     ("notifications", "notification_id, read_at"),
@@ -844,6 +1035,7 @@ HEALTH_CHECKS = [
     ("kb_articles", "article_id, is_published, helpful_yes"),
     ("kb_votes", "article_id, user_id"),
     ("announcements", "announcement_id, severity, is_active"),
+    ("office_closures", "closure_date, reason"),
     ("security_answers", "user_id"),
     ("password_history", "id, changed_via"),
     ("password_reset_tokens", "id, purpose, used_at"),

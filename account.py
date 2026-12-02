@@ -238,8 +238,12 @@ def availability():
     now_available = not bool(g.profile.get("is_available", True))
     db().table("users").update({"is_available": now_available}).eq("user_id", g.profile["user_id"]).execute()
     drop_profile(g.profile["user_id"])
-    flash("You are on duty. New tickets can be assigned to you." if now_available else
-          "You are away. New tickets will not be assigned to you automatically.", "success")
+    if now_available:
+        maybe_assign_waiting(force=True)          # waiting tickets can be given to you right away
+        flash(f"You are on duty. Tickets are assigned to you while the office is open "
+              f"({office_summary()}) and you are signed in.", "success")
+    else:
+        flash("You are away. New tickets will not be assigned to you automatically.", "success")
     return redirect(safe_next(request.form.get("next"), url_for("dashboard")))
 
 
@@ -285,26 +289,7 @@ def delete_account():
         return back
 
     old_email, old_name = me["email"], me.get("full_name") or "there"
-    short = uid.replace("-", "")[:8]
-    get_admin_client().auth.admin.update_user_by_id(uid, {
-        "email": f"deleted-{short}@deleted.invalid",
-        "password": secrets.token_urlsafe(40),
-        "ban_duration": "876000h",
-    })
-    db().table("users").update({
-        "full_name": "Deleted User", "first_name": None, "middle_initial": None, "surname": None,
-        "username": f"deleted_{short}", "email": f"deleted-{short}@deleted.invalid",
-        "id_number": None, "department": None, "year_level": None,
-        "status": STATUS_DELETED, "deleted_at": now_iso(), "is_available": False,
-    }).eq("user_id", uid).execute()
-    for table, col in (("security_answers", "user_id"), ("password_reset_tokens", "user_id"),
-                       ("notifications", "user_id"), ("staff_skills", "staff_id")):
-        try:
-            db().table(table).delete().eq(col, uid).execute()
-        except Exception:
-            current_app.logger.exception("Could not clean %s", table)
-    drop_profile(uid)
-    cache_drop("dash:")
+    erase_account(me)
     audit(uid, "ACCOUNT_DELETED", "user", uid)
     threading.Thread(target=mailer.send_notice, args=(
         old_email, "Your HelpDesk+ account was deleted", "Account deleted", old_name,

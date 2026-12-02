@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from logging.handlers import RotatingFileHandler
 
 from flask import (
-    Flask, render_template, request, redirect, url_for, session, flash, g
+    Flask, render_template, request, redirect, url_for, session, flash, g, jsonify
 )
 
 from core import *  # noqa: F401,F403  (shared helpers and constants)
@@ -62,6 +62,8 @@ if app.secret_key == "local-development-key-change-before-deployment":
 app.jinja_env.globals.update(
     role_of=role_of, status_of=status_of, role_label=role_label,
     csrf_token=csrf_token, fmt_hours=fmt_hours,
+    is_main_admin=is_main_admin, is_online=is_online, last_seen_text=last_seen_text,
+    office_status=office_status, office_summary=office_summary,
     PRIORITIES=PRIORITIES, PRIORITY_HELP=PRIORITY_HELP, SOURCES=SOURCES,
     ASSET_STATUSES=ASSET_STATUSES, ASSET_TYPES_LIST=ASSET_TYPES,
     TICKET_STATUSES=TICKET_STATUSES, STATUS_LABELS=STATUS_LABELS,
@@ -147,6 +149,18 @@ def compress(response):
 def security_after(response):
     if request.endpoint == "static":
         return compress(response)
+    # Signed-in pages load a tiny script that keeps "online now" accurate (see static/js/presence.js).
+    if (response.status_code == 200 and (response.mimetype or "") == "text/html"
+            and session.get("access_token")):
+        try:
+            body = response.get_data(as_text=True)
+            head, sep, tail = body.rpartition("</body>")
+            if sep and "js/presence.js" not in body:
+                tag = f'<script src="{url_for("static", filename="js/presence.js")}" defer></script>'
+                response.direct_passthrough = False
+                response.set_data(head + tag + sep + tail)
+        except Exception:
+            app.logger.exception("Could not add the presence script")
     nonce = g.get("csp_nonce", "")
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -870,8 +884,10 @@ def dashboard():
                 "unassigned": sum(1 for t in tickets if t["status"] == "OPEN" and not t["assigned_staff_id"]),
                 "overdue": sum(1 for t in tickets if t.get("is_overdue")),
                 "resolved_week": sum(1 for t in tickets if resolved_recently(t)),
+                # on duty = switched on duty, signed in right now, and the office is open
                 "on_duty": sum(1 for u in users if role_of(u) == ROLE_STAFF
-                               and status_of(u) == STATUS_ACTIVE and u.get("is_available", True)),
+                               and status_of(u) == STATUS_ACTIVE and u.get("is_available", True)
+                               and is_online(u)) if is_open_at() else 0,
             }
             ctx["pending"] = [u for u in users if status_of(u) == STATUS_PENDING][:5]
             ctx["recent"] = recent
@@ -911,6 +927,8 @@ def dashboard():
 # ------------------------------------------------------------------ #
 @app.route("/logout", methods=["POST"])
 def logout():
+    if session.get("user_id"):
+        clear_presence(session.get("user_id"))
     session.clear()
     flash("You have logged out.", "success")
     return redirect(url_for("home"))
@@ -919,6 +937,19 @@ def logout():
 # ------------------------------------------------------------------ #
 #  Public pages                                                      #
 # ------------------------------------------------------------------ #
+@app.route("/presence/ping")
+def presence_ping():
+    """Called every minute by static/js/presence.js while a signed-in page is open and visible."""
+    uid = session.get("user_id")
+    profile = load_profile(uid) if uid and session.get("access_token") else None
+    if not profile or status_of(profile) != STATUS_ACTIVE:
+        return jsonify(ok=False), 401
+    touch_presence(uid)
+    if role_of(profile) in (ROLE_STAFF, ROLE_ADMIN):
+        maybe_assign_waiting()
+    return jsonify(ok=True)
+
+
 @app.route("/privacy")
 def privacy():
     return render_template("privacy.html")

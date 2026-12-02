@@ -8,10 +8,22 @@
 </form>
 {% endmacro %}
 
+{% macro delete_form(user, next_url) %}
+<form method="POST" action="{{ url_for('admin.user_delete', user_id=user.user_id) }}" class="inline-form"
+      data-confirm="Delete this account permanently? Personal details are erased and the person can no longer log in. This cannot be undone."
+      data-confirm-label="Delete account" data-confirm-title="Delete account?" data-confirm-danger>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <button type="submit" class="btn btn-sm btn-line-danger">Delete</button>
+</form>
+{% endmacro %}
+
 {% macro row_actions(user, next_url, me) %}
 {% set s = status_of(user) %}
 {% if user.user_id == me %}
     <small>This is you</small>
+{% elif is_main_admin(user) %}
+    <small>Main administrator (protected)</small>
 {% elif s == 'PENDING' %}
     {{ status_form(user, 'ACTIVE', 'Approve', 'btn-ok', next_url) }}
     {{ status_form(user, 'REJECTED', 'Reject', 'btn-line-danger', next_url, 'Reject this registration?') }}
@@ -20,8 +32,11 @@
 {% elif s == 'REJECTED' %}
     {{ status_form(user, 'ACTIVE', 'Approve', 'btn-ok', next_url) }}
 {% elif s == 'DELETED' %}
-    <small class="muted">Deleted by user</small>
+    <small class="muted">Account deleted</small>
 {% else %}
     {{ status_form(user, 'ACTIVE', 'Enable', 'btn-ok', next_url) }}
+{% endif %}
+{% if user.user_id != me and s != 'DELETED' and not is_main_admin(user) %}
+    {{ delete_form(user, next_url) }}
 {% endif %}
 {% endmacro %}

@@ -79,7 +79,7 @@ SECURITY_QUESTIONS = {
 PROFILE_COLUMNS = (
     "user_id, full_name, first_name, middle_initial, surname, username, email, "
     "role, status, user_type, id_number, department, year_level, "
-    "created_at, last_login_at, is_available, consent_at, deleted_at"
+    "created_at, last_login_at, is_available, consent_at, deleted_at, last_seen_at"
 )
 
 YEAR_LEVELS = {
@@ -493,6 +493,9 @@ def login_required(view):
 
         g.profile = profile
         session["role"] = role_of(profile)
+        touch_presence(profile["user_id"])
+        if role_of(profile) in (ROLE_STAFF, ROLE_ADMIN):
+            maybe_assign_waiting()
         return view(*args, **kwargs)
     return wrapper
 
@@ -710,6 +713,8 @@ DEFAULT_SETTINGS = {
     "response_hours_normal": "8", "response_hours_low": "24",
     "timezone": "Asia/Manila",
     "support_contact": "IT Support Office",
+    "office_days": "1,2,3,4,5", "office_start": "08:00", "office_end": "17:00",
+    "after_hours_reply": "true",
 }
 PHONE_RE = re.compile(r"^09\d{9}$")
 
@@ -1086,35 +1091,337 @@ def response_hours(priority):
     return hours_setting("response", priority)
 
 
-def pick_technician(category_id):
-    """Smart assignment: choose the available technician who handles this kind of
-    problem and currently has the fewest open tickets. Returns a user row or None."""
+# ------------------------------------------------------------------ #
+#  Office hours, "online now" and smart assignment                   #
+# ------------------------------------------------------------------ #
+WEEKDAYS = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun"}
+WEEKDAY_NAMES = {1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday",
+                 5: "Friday", 6: "Saturday", 7: "Sunday"}
+ONLINE_SECONDS = 150           # "online now" = the site was open and visible in the last 2.5 minutes
+PRIORITY_WEIGHT = {"URGENT": 4, "HIGH": 3, "NORMAL": 2, "LOW": 1}   # how much a ticket weighs on a technician
+_DEFAULT_OPEN = datetime(2000, 1, 1, 8, 0).time()
+_DEFAULT_CLOSE = datetime(2000, 1, 1, 17, 0).time()
+
+
+def parse_clock(text, default):
+    try:
+        return datetime.strptime(str(text).strip(), "%H:%M").time()
+    except (TypeError, ValueError):
+        return default
+
+
+def fmt_clock(value):
+    return datetime.combine(datetime(2000, 1, 1), value).strftime("%I:%M %p").lstrip("0")
+
+
+def office_config():
+    """(set of ISO weekdays 1-7, opening time, closing time). Same hours for every technician."""
+    s = get_settings()
+    days = {int(x) for x in str(s.get("office_days", "")).split(",")
+            if x.strip().isdigit() and 1 <= int(x) <= 7} or {1, 2, 3, 4, 5}
+    start = parse_clock(s.get("office_start"), _DEFAULT_OPEN)
+    end = parse_clock(s.get("office_end"), _DEFAULT_CLOSE)
+    if end <= start:
+        start, end = _DEFAULT_OPEN, _DEFAULT_CLOSE
+    return days, start, end
+
+
+def office_closures():
+    """{date: reason} for holidays / closed days (cached for a minute)."""
+    hit = cache_get("closures", 60)
+    if hit is not _MISS:
+        return hit
+    found = {}
+    try:
+        rows = get_admin_client().table("office_closures").select("closure_date, reason").execute().data or []
+        for row in rows:
+            try:
+                found[datetime.strptime(str(row["closure_date"])[:10], "%Y-%m-%d").date()] = row.get("reason") or ""
+            except (TypeError, ValueError):
+                pass
+    except Exception:
+        current_app.logger.exception("Could not load office closures")
+    return cache_set("closures", found)
+
+
+def is_open_at(moment=None):
+    days, start, end = office_config()
+    local = (moment or datetime.now(timezone.utc)).astimezone(local_tz())
+    if local.isoweekday() not in days or local.date() in office_closures():
+        return False
+    return start <= local.time() < end
+
+
+def next_open_time(moment=None):
+    """Now if the office is open, otherwise the next opening time."""
+    moment = moment or datetime.now(timezone.utc)
+    days, start, end = office_config()
+    tz, closures = local_tz(), office_closures()
+    local = moment.astimezone(tz)
+    day = local.date()
+    for _ in range(400):
+        if day.isoweekday() in days and day not in closures:
+            opens = datetime.combine(day, start, tzinfo=tz)
+            closes = datetime.combine(day, end, tzinfo=tz)
+            if local < closes:
+                return max(local, opens)
+        day += timedelta(days=1)
+        local = datetime.combine(day, datetime.min.time(), tzinfo=tz)
+    return moment
+
+
+def add_working_hours(start, hours):
+    """The moment `hours` of office time have passed since `start`.
+    Time outside office hours (nights, weekends, holidays) does not count."""
+    days, st, en = office_config()
+    tz = local_tz()
+    remaining = float(hours) * 3600
+    current = next_open_time(start)
+    for _ in range(2000):
+        local = current.astimezone(tz)
+        closes = datetime.combine(local.date(), en, tzinfo=tz)
+        room = (closes - local).total_seconds()
+        if remaining <= room:
+            return local + timedelta(seconds=remaining)
+        remaining -= room
+        current = next_open_time(closes)
+    return start + timedelta(hours=hours)
+
+
+def days_label(days):
+    days = sorted(days)
+    if len(days) == 7:
+        return "every day"
+    if len(days) > 2 and days == list(range(days[0], days[-1] + 1)):
+        return f"{WEEKDAYS[days[0]]} to {WEEKDAYS[days[-1]]}"
+    return ", ".join(WEEKDAYS[d] for d in days)
+
+
+def office_summary():
+    days, start, end = office_config()
+    return f"{days_label(days)}, {fmt_clock(start)} to {fmt_clock(end)}"
+
+
+def fmt_when(moment):
+    """'today at 8:00 AM', 'tomorrow at 8:00 AM' or 'Mon, Dec 7 at 8:00 AM'."""
+    tz = local_tz()
+    local = moment.astimezone(tz)
+    today = datetime.now(tz).date()
+    clock = fmt_clock(local.time())
+    if local.date() == today:
+        return f"today at {clock}"
+    if local.date() == today + timedelta(days=1):
+        return f"tomorrow at {clock}"
+    return local.strftime("%a, %b %d").replace(" 0", " ") + f" at {clock}"
+
+
+def office_status():
+    """What the pages say about the office: open or closed, and when it opens next."""
+    now = datetime.now(timezone.utc)
+    days, start, end = office_config()
+    summary = office_summary()
+    if is_open_at(now):
+        return {"open": True, "summary": summary, "detail": f"Open now until {fmt_clock(end)}"}
+    return {"open": False, "summary": summary,
+            "detail": f"Closed right now. Opens {fmt_when(next_open_time(now))}"}
+
+
+# ---- "online now" ------------------------------------------------- #
+_seen_written = {}
+
+
+def touch_presence(user_id):
+    """Remember that this person has the site open (written at most once every 45 seconds)."""
+    if not user_id:
+        return
+    now = time.time()
+    if now - _seen_written.get(user_id, 0) < 45:
+        return
+    _seen_written[user_id] = now
+    try:
+        get_admin_client().table("users").update({"last_seen_at": now_iso()}).eq("user_id", user_id).execute()
+    except Exception:
+        current_app.logger.exception("Could not save presence")
+
+
+def clear_presence(user_id):
+    """Logging out means offline straight away."""
+    _seen_written.pop(user_id, None)
+    try:
+        get_admin_client().table("users").update({"last_seen_at": None}).eq("user_id", user_id).execute()
+    except Exception:
+        current_app.logger.exception("Could not clear presence")
+
+
+def is_online(row):
+    seen = parse_ts((row or {}).get("last_seen_at"))
+    return bool(seen) and (datetime.now(timezone.utc) - seen).total_seconds() <= ONLINE_SECONDS
+
+
+def last_seen_text(row):
+    seen = parse_ts((row or {}).get("last_seen_at"))
+    if not seen:
+        return "Not online"
+    seconds = (datetime.now(timezone.utc) - seen).total_seconds()
+    if seconds <= ONLINE_SECONDS:
+        return "Online now"
+    if seconds < 3600:
+        return f"Last seen {int(seconds // 60)} min ago"
+    if seconds < 86400:
+        return f"Last seen {int(seconds // 3600)} h ago"
+    return "Last seen " + fmt_dt(row.get("last_seen_at"))
+
+
+# ---- who receives tickets ------------------------------------------ #
+def assignable_people():
+    """People who may receive tickets automatically RIGHT NOW: the office is open and they are
+    online. IT staff must also be switched to on duty. Admins are only a fallback."""
+    empty = {"staff": [], "admins": [], "skills": {}, "loads": {}}
+    if not is_open_at():
+        return empty
     admin = get_admin_client()
-    staff = (
-        admin.table("users").select("user_id, full_name")
-        .eq("role", ROLE_STAFF).eq("status", STATUS_ACTIVE).eq("is_available", True)
-        .execute()
+    people = (
+        admin.table("users").select("user_id, full_name, role, is_available, last_seen_at")
+        .in_("role", [ROLE_STAFF, ROLE_ADMIN]).eq("status", STATUS_ACTIVE).execute()
     ).data or []
-    if not staff:
-        return None
-    ids = [s["user_id"] for s in staff]
-
-    skilled = (
-        admin.table("staff_skills").select("staff_id")
-        .eq("category_id", category_id).in_("staff_id", ids).execute()
-    ).data or []
-    skilled_ids = {r["staff_id"] for r in skilled}
-    pool = [s for s in staff if s["user_id"] in skilled_ids] or staff
-
+    online = [p for p in people if is_online(p)]
+    staff = [p for p in online if p["role"] == ROLE_STAFF and p.get("is_available", True)]
+    admins = [p for p in online if p["role"] == ROLE_ADMIN]
+    ids = [p["user_id"] for p in staff + admins]
+    if not ids:
+        return empty
+    skills = {}
+    if staff:
+        rows = (
+            admin.table("staff_skills").select("staff_id, category_id")
+            .in_("staff_id", [p["user_id"] for p in staff]).execute()
+        ).data or []
+        for r in rows:
+            skills.setdefault(r["staff_id"], set()).add(r["category_id"])
+    loads = {}
     busy = (
-        admin.table("tickets").select("assigned_staff_id")
-        .in_("assigned_staff_id", [s["user_id"] for s in pool])
+        admin.table("tickets").select("assigned_staff_id, priority").in_("assigned_staff_id", ids)
         .in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"]).limit(5000).execute()
     ).data or []
-    load = {}
-    for row in busy:
-        load[row["assigned_staff_id"]] = load.get(row["assigned_staff_id"], 0) + 1
-    return min(pool, key=lambda s: (load.get(s["user_id"], 0), s["full_name"] or ""))
+    for r in busy:
+        loads[r["assigned_staff_id"]] = loads.get(r["assigned_staff_id"], 0) + PRIORITY_WEIGHT.get(r["priority"], 2)
+    return {"staff": staff, "admins": admins, "skills": skills, "loads": loads}
+
+
+def choose_assignee(category_id, pool):
+    """Skilled technician first, then any technician on duty, then an online admin.
+    Within the group: the lightest workload (urgent tickets weigh more)."""
+    staff = pool["staff"]
+    skilled = [s for s in staff if category_id in pool["skills"].get(s["user_id"], set())]
+    candidates = skilled or staff or pool["admins"]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda p: (pool["loads"].get(p["user_id"], 0), p.get("full_name") or ""))
+
+
+def pick_technician(category_id):
+    """Who should get a new ticket right now? A user row, or None (the ticket then waits in the queue)."""
+    return choose_assignee(int(category_id), assignable_people())
+
+
+def assign_waiting_tickets(limit=30):
+    """Give tickets that are waiting in the queue to whoever can take them now, most urgent first."""
+    if not setting_on("auto_assign") or not is_open_at():
+        return 0
+    admin = get_admin_client()
+    waiting = (
+        admin.table("ticket_details")
+        .select("ticket_id, ticket_number, title, priority, category_id, requester_id")
+        .eq("status", "OPEN").is_("assigned_staff_id", "null")
+        .order("queue_rank").order("created_at").limit(limit).execute()
+    ).data or []
+    if not waiting:
+        return 0
+    pool = assignable_people()
+    count = 0
+    for t in waiting:
+        who = choose_assignee(t["category_id"], pool)
+        if not who:
+            break
+        done = (
+            admin.table("tickets").update({"assigned_staff_id": who["user_id"], "status": "ASSIGNED"})
+            .eq("ticket_id", t["ticket_id"]).is_("assigned_staff_id", "null").eq("status", "OPEN").execute()
+        )
+        if not done.data:
+            continue                      # someone else took it a moment ago
+        pool["loads"][who["user_id"]] = pool["loads"].get(who["user_id"], 0) + PRIORITY_WEIGHT.get(t["priority"], 2)
+        record_history(t["ticket_id"], None, "ASSIGNED", "OPEN", "ASSIGNED",
+                       f"Assigned to {who['full_name']} from the waiting queue (on duty and online)")
+        notify_user(who["user_id"], f"Ticket {t['ticket_number']} assigned to you",
+                    f"\"{t['title']}\" ({PRIORITIES.get(t['priority'], t['priority'])} priority) was waiting "
+                    f"in the queue and is now assigned to you.", t["ticket_id"])
+        notify_user(t["requester_id"], f"Ticket {t['ticket_number']} was assigned",
+                    f"{who['full_name']} is now handling your ticket \"{t['title']}\".", t["ticket_id"])
+        count += 1
+    return count
+
+
+_sweep = {"at": 0.0}
+
+
+def maybe_assign_waiting(force=False):
+    """Run the queue sweep at most once every 45 seconds (called when staff or admins use the site)."""
+    if not force and time.time() - _sweep["at"] < 45:
+        return
+    _sweep["at"] = time.time()
+    try:
+        assign_waiting_tickets()
+    except Exception:
+        current_app.logger.exception("Assigning waiting tickets failed")
+
+
+def alert_admins(title, message, ticket_id=None):
+    """In-app notice plus email to every active administrator."""
+    try:
+        admins = (
+            get_admin_client().table("users").select("user_id")
+            .eq("role", ROLE_ADMIN).eq("status", STATUS_ACTIVE).execute()
+        ).data or []
+        for a in admins:
+            notify_user(a["user_id"], title, message, ticket_id)
+    except Exception:
+        current_app.logger.exception("Could not alert administrators")
+
+
+# ---- main administrator and account removal ------------------------ #
+def is_main_admin(profile):
+    """The main administrator is the admin whose email is the one that sends the system's emails
+    (MAIL_FROM). Other administrators cannot delete, disable or demote it."""
+    sender = (mailer.sender_address() or "").strip().lower()
+    email = ((profile or {}).get("email") or "").strip().lower()
+    return bool(sender) and email == sender and role_of(profile or {}) == ROLE_ADMIN
+
+
+def erase_account(target):
+    """Erase a person's details (used for 'delete my account' and for an admin deleting an account).
+    Ticket records stay, without the person's name."""
+    uid = target["user_id"]
+    short = uid.replace("-", "")[:8]
+    admin = get_admin_client()
+    admin.auth.admin.update_user_by_id(uid, {
+        "email": f"deleted-{short}@deleted.invalid",
+        "password": secrets.token_urlsafe(40),
+        "ban_duration": "876000h",
+    })
+    admin.table("users").update({
+        "full_name": "Deleted User", "first_name": None, "middle_initial": None, "surname": None,
+        "username": f"deleted_{short}", "email": f"deleted-{short}@deleted.invalid",
+        "id_number": None, "department": None, "year_level": None,
+        "status": STATUS_DELETED, "deleted_at": now_iso(), "is_available": False, "last_seen_at": None,
+    }).eq("user_id", uid).execute()
+    for table, col in (("security_answers", "user_id"), ("password_reset_tokens", "user_id"),
+                       ("notifications", "user_id"), ("staff_skills", "staff_id")):
+        try:
+            admin.table(table).delete().eq(col, uid).execute()
+        except Exception:
+            current_app.logger.exception("Could not clean %s", table)
+    drop_profile(uid)
+    cache_drop("dash:")
 
 
 _banner_cache = {"at": 0.0, "rows": []}

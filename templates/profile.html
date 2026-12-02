@@ -36,6 +36,7 @@
                 {% if profile.created_at %}<dt>Member since</dt><dd>{{ profile.created_at|dday }}</dd>{% endif %}
             </dl>
             <p class="hint">Your username, email and ID can only be changed by an administrator.</p>
+            {% if role == 'ADMIN' %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin.hours') }}" style="margin-top:12px">Office hours and team status</a>{% endif %}
         </section>
         <section class="panel">
             <h3>Password</h3>
