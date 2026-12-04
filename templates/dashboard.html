@@ -70,7 +70,7 @@
     <p class="help-note">Need help right away? Visit: <strong>{{ setting('support_contact') }}</strong></p>
     {% endif %}
 
-{# ================= IT STAFF ================= #}
+{# ================= ICT STAFF ================= #}
 {% elif nav_user.role == 'STAFF' %}
     <section class="stats" aria-label="My work">
         <div class="stat"><a href="{{ url_for('tickets.assigned') }}"><div class="num">{{ counts.assigned }}</div><div class="lbl">Assigned to me</div></a></div>
@@ -99,8 +99,38 @@
     <section class="stats" aria-label="More numbers">
         <div class="stat"><div class="num">{{ stats.resolved_week }}</div><div class="lbl">Resolved this week</div></div>
         <div class="stat"><div class="num">{{ stats.tickets }}</div><div class="lbl">Tickets in total</div></div>
-        <div class="stat"><div class="num">{{ stats.on_duty }} / {{ stats.staff }}</div><div class="lbl">IT staff on duty</div></div>
+        <div class="stat"><a href="#on-duty"><div class="num">{{ stats.on_duty }} / {{ stats.staff }}</div><div class="lbl">ICT staff on duty</div></a></div>
         <div class="stat"><a href="{{ url_for('admin.users') }}"><div class="num">{{ stats.total }}</div><div class="lbl">Accounts</div></a></div>
+    </section>
+
+    <style>
+        #on-duty { display: none; margin-bottom: 16px; }
+        #on-duty:target { display: block; }
+        .duty-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+        .duty-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+                        padding: 10px 12px; border: 1px solid rgba(128,128,128,.28); border-radius: 10px; }
+        .duty-list small { display: block; opacity: .7; }
+    </style>
+    <section class="panel" id="on-duty" aria-label="ICT staff on duty">
+        <div class="panel-head">
+            <h3>ICT staff available right now</h3>
+            <div class="actions">
+                <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.hours') }}">Office hours and team</a>
+                <a class="btn btn-sm btn-ghost" href="#">Close</a>
+            </div>
+        </div>
+        {% if on_duty_staff %}
+        <ul class="duty-list">
+            {% for p in on_duty_staff %}
+            <li><span><strong>{{ p.name }}</strong><small>@{{ p.username }}{% if p.department %} &middot; {{ p.department }}{% endif %}</small></span>
+                <span class="pill pr-low">On duty</span></li>
+            {% endfor %}
+        </ul>
+        {% elif not office_open %}
+        <p class="empty">The office is closed right now, so nobody is on duty. New tickets wait in the queue and are assigned when the office opens.</p>
+        {% else %}
+        <p class="empty">No ICT staff are available right now. Staff count as on duty when they are signed in with the page open, switched to <strong>On duty</strong>, and the office is open. New tickets wait in the queue until someone is available.</p>
+        {% endif %}
     </section>
 
     {{ hotspot_panel(hotspots) }}
@@ -125,6 +155,12 @@
                 </table>
             </div>
             {% else %}<p class="empty">No accounts are waiting for approval.</p>{% endif %}
+            {% if stats.awaiting_email %}
+            <p class="help-note" style="margin:12px 0 0">{{ stats.awaiting_email }} new registration{{ '' if stats.awaiting_email == 1 else 's' }}
+                {{ 'has' if stats.awaiting_email == 1 else 'have' }} not confirmed {{ 'its' if stats.awaiting_email == 1 else 'their' }} email yet.
+                They appear here only after the confirmation link is opened.
+                <a href="{{ url_for('admin.users', status='UNVERIFIED') }}">View</a></p>
+            {% endif %}
         </section>
         <section class="panel">
             <h3>New tickets, last 14 days</h3>

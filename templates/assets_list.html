@@ -5,10 +5,10 @@
 {% block page %}
 <div class="page-head">
     <div class="greeting" style="margin:0"><h2>Campus equipment</h2><p>Every item gets a QR label. Anyone can scan it to report a problem in seconds, and you see each item's history.</p></div>
-    <div class="actions">
+    {% if not read_only_admin %}<div class="actions">
         {% if nav_user.role == 'ADMIN' %}<a class="btn btn-ghost" href="{{ url_for('assets.bulk_import') }}">Add many</a>{% endif %}
         <a class="btn btn-primary" href="{{ url_for('assets.new') }}">Add equipment</a>
-    </div>
+    </div>{% endif %}
 </div>
 
 <form class="filters" method="GET" action="{{ url_for('assets.index') }}">
@@ -20,7 +20,7 @@
     <button type="submit" class="btn btn-primary btn-sm">Search</button>
 </form>
 
-<form method="GET" action="{{ url_for('assets.labels') }}" target="_blank">
+<form method="GET" action="{{ url_for('assets.labels') }}" target="_blank" data-need-selection>
     <div class="table-wrap">
     {% if rows %}
         <table class="table">
@@ -39,12 +39,14 @@
     {% else %}<p class="empty">No equipment yet. Add your first item, or add many at once.</p>{% endif %}
     </div>
     {% if rows %}
+    <p id="pick-warning" role="alert" hidden style="margin:12px 0 0;padding:10px 14px;border-radius:8px;background:rgba(217,48,37,.12);border:1px solid rgba(217,48,37,.45);color:#d93025;font-weight:600">Please select at least one piece of equipment first, then click &ldquo;Print QR labels for the selected&rdquo;.</p>
     <div class="actions" style="margin-top:12px">
         <button type="submit" class="btn btn-ghost btn-sm">Print QR labels for the selected</button>
-        <a class="btn btn-ghost btn-sm" target="_blank" href="{{ url_for('assets.labels', status=status or None) }}">Print labels for all {{ 'listed' if status else '' }} equipment</a>
+        <a class="btn btn-ghost btn-sm" target="_blank" href="{{ url_for('assets.labels', all=1, status=status or None) }}">Print labels for all {{ 'listed' if status else '' }} equipment</a>
         <span class="result-count">{{ total }} item{{ '' if total == 1 else 's' }}</span>
     </div>
     {% endif %}
 </form>
 {{ pager('assets.index', page, pages, args) }}
+<script src="{{ url_for('static', filename='js/labels-check.js') }}"></script>
 {% endblock %}

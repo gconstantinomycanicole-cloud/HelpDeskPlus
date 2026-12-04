@@ -40,13 +40,49 @@ def users():
         everyone = []
         flash("Could not load the user list.", "error")
 
+    def awaiting_email(u):
+        return status_of(u) == STATUS_PENDING and not u.get("email_confirmed_at")
+
     counts = {"ALL": len(everyone)}
-    for s in (STATUS_PENDING, STATUS_ACTIVE, STATUS_REJECTED, STATUS_DISABLED):
+    for s in (STATUS_ACTIVE, STATUS_REJECTED, STATUS_DISABLED):
         counts[s] = sum(1 for u in everyone if status_of(u) == s)
+    # PENDING = email confirmed, waiting for an admin. UNVERIFIED = has not opened the email link yet.
+    counts[STATUS_PENDING] = sum(1 for u in everyone if status_of(u) == STATUS_PENDING and not awaiting_email(u))
+    counts["UNVERIFIED"] = sum(1 for u in everyone if awaiting_email(u))
+
+    # account type: admins / ICT staff / users, and users by student / faculty / staff
+    kind = request.args.get("kind", "").lower()
+    kind_tests = {
+        "admin": lambda u: role_of(u) == ROLE_ADMIN,
+        "it": lambda u: role_of(u) == ROLE_STAFF,
+        "user": lambda u: role_of(u) == ROLE_REQUESTER,
+        "student": lambda u: role_of(u) == ROLE_REQUESTER and (u.get("user_type") or "").upper() == "STUDENT",
+        "faculty": lambda u: role_of(u) == ROLE_REQUESTER and (u.get("user_type") or "").upper() == "FACULTY",
+        "staff": lambda u: role_of(u) == ROLE_REQUESTER and (u.get("user_type") or "").upper() == "STAFF",
+    }
+    kind_counts = {k: sum(1 for u in everyone if test(u)) for k, test in kind_tests.items()}
+    kinds = [("admin", "Admins"), ("it", "ICT Staff"), ("user", "Users"),
+             ("student", "Students"), ("faculty", "Faculty"), ("staff", "Staff")]
+    if kind not in kind_tests:
+        kind = ""
+
+    me = session.get("user_id")
+    for u in everyone:
+        u["awaiting_email"] = awaiting_email(u)
+        u["is_main_admin"] = is_main_admin(u)
+        # an admin can delete any account except their own and the main administrator's
+        u["can_delete"] = (u["user_id"] != me and not u["is_main_admin"]
+                           and status_of(u) != STATUS_DELETED)
 
     rows = everyone
-    if status in counts and status != "ALL":
+    if status == STATUS_PENDING:
+        rows = [u for u in rows if status_of(u) == STATUS_PENDING and not awaiting_email(u)]
+    elif status == "UNVERIFIED":
+        rows = [u for u in rows if awaiting_email(u)]
+    elif status in counts and status != "ALL":
         rows = [u for u in rows if status_of(u) == status]
+    if kind:
+        rows = [u for u in rows if kind_tests[kind](u)]
     if q:
         needle = q.lower()
         rows = [
@@ -56,7 +92,8 @@ def users():
             or needle in (u.get("email") or "").lower()
             or needle in (u.get("id_number") or "").lower()
         ]
-    return render_template("admin_users.html", users=rows, counts=counts, status=status, q=q)
+    return render_template("admin_users.html", users=rows, counts=counts, status=status, q=q,
+                           kind=kind, kinds=kinds, kind_counts=kind_counts)
 
 
 @bp.route("/users/export.csv")
@@ -98,6 +135,20 @@ def set_status(user_id):
             if person and is_main_admin(person) and new_status != STATUS_ACTIVE:
                 flash("The main administrator account cannot be disabled or rejected.", "error")
                 return redirect(target)
+            if (person and new_status == STATUS_ACTIVE and not person.get("email_confirmed_at")
+                    and status_of(person) in (STATUS_PENDING, STATUS_REJECTED)):
+                # an account can only be approved after its owner opened the confirmation link
+                when = None
+                try:
+                    when = auth_confirmed_at(user_id)
+                except Exception:
+                    current_app.logger.exception("Could not check the email confirmation")
+                if not when:
+                    flash("This person has not confirmed their email yet, so the account cannot be approved. "
+                          "They get a new confirmation link when they try to log in.", "error")
+                    return redirect(target)
+                mark_email_confirmed(user_id, when)
+                person = load_profile(user_id)
             updates = {"status": new_status}
             if new_status == STATUS_ACTIVE and person and status_of(person) in (
                     STATUS_PENDING, STATUS_REJECTED):
@@ -139,9 +190,9 @@ def user_edit(user_id):
     if not person:
         abort(404)
     if status_of(person) == STATUS_DELETED:
-        flash("This account was deleted by its owner, so it can no longer be edited.", "info")
+        flash("This account was deleted by its owner, so it can no longer be viewed or edited.", "info")
         return redirect(url_for("admin.users"))
-    if is_main_admin(person) and user_id != session.get("user_id"):
+    if request.method == "POST" and is_main_admin(person) and user_id != session.get("user_id"):
         flash("The main administrator account can only be edited by its owner.", "error")
         return redirect(url_for("admin.users"))
     is_self = user_id == session.get("user_id")
@@ -154,12 +205,14 @@ def user_edit(user_id):
         skills = {int(x) for x in request.form.getlist("skills") if x.isdigit()}
 
     from account import split_full_name
-    first, mi, last = (person.get("first_name"), person.get("middle_initial"), person.get("surname"))
+    first, last = person.get("first_name"), person.get("surname")
+    middle = person.get("middle_name")
     if not (first and last):
-        first, mi, last = split_full_name(person.get("full_name"))
+        first, initial, last = split_full_name(person.get("full_name"))
+        middle = middle or (initial + "." if initial else "")
     year_key = next((k for k, v in YEAR_LEVELS.items() if v == person.get("year_level")), "")
     values = {
-        "first_name": first, "middle_initial": mi or "", "surname": last, "no_middle": not mi,
+        "first_name": first, "middle_name": middle or "", "surname": last, "no_middle": not middle,
         "id_number": person.get("id_number") or "",
         "department": person.get("department") or "", "year_level": year_key,
         "role": role_of(person),
@@ -182,7 +235,7 @@ def user_edit(user_id):
         elif id_number and not re.search(r"[0-9]", id_number):
             errors["id_number"] = "The ID must include at least one number, e.g. 2024-00123."
         if department and not DEPT_RE.match(department):
-            errors["department"] = "Use letters, numbers and basic punctuation (2-80 characters)."
+            errors["department"] = "Use letters and spaces only (2-80 characters)."
         if is_student and year and year not in YEAR_LEVELS:
             errors["year_level"] = "Select a year level."
 
@@ -198,7 +251,7 @@ def user_edit(user_id):
             try:
                 updates = {
                     "full_name": full_name, "first_name": values["first_name"],
-                    "middle_initial": values["middle_initial"] or None,
+                    "middle_name": values["middle_name"],
                     "surname": values["surname"],
                     "id_number": id_number or None, "department": department or None,
                     "role": role,
@@ -206,8 +259,8 @@ def user_edit(user_id):
                 if is_student and year:
                     updates["year_level"] = YEAR_LEVELS[year]
                 if role == ROLE_STAFF:
-                    updates["user_type"] = "IT_STAFF"
-                elif role_of(person) == ROLE_STAFF and (person.get("user_type") == "IT_STAFF"):
+                    updates["user_type"] = "ICT_STAFF"
+                elif role_of(person) == ROLE_STAFF and (person.get("user_type") == "ICT_STAFF"):
                     updates["user_type"] = "STAFF"
                 db().table("users").update(updates).eq("user_id", user_id).execute()
                 drop_profile(user_id)
@@ -449,7 +502,7 @@ def user_send_reset(user_id):
 
 
 # ------------------------------------------------------------------ #
-#  Create an IT Staff account                                        #
+#  Create an ICT Staff account                                        #
 # ------------------------------------------------------------------ #
 @bp.route("/staff/new", methods=["GET", "POST"])
 @role_required(ROLE_ADMIN)
@@ -458,7 +511,7 @@ def staff_new():
 
     if request.method == "POST":
         f = request.form
-        values, full_name = parse_name(f, errors)
+        values, full_name = parse_name(f, errors, new_account=True)
         username = clean_username(f.get("username", ""))
         email = f.get("email", "").strip().lower()
         password = f.get("password", "")
@@ -466,12 +519,12 @@ def staff_new():
 
         if not username:
             errors["username"] = "Please enter a username."
-        elif not NEW_USERNAME_RE.match(username):
+        elif not NEW_USERNAME_RE.fullmatch(username):
             errors["username"] = USERNAME_RULE
         if not email:
             errors["email"] = "Please enter an email address."
-        elif not EMAIL_RE.match(email):
-            errors["email"] = "Enter a valid email, e.g. name@example.com."
+        elif not GMAIL_RE.fullmatch(email):
+            errors["email"] = "Enter a valid Gmail address, e.g. name@gmail.com."
         if not password:
             errors["password"] = "Please set a temporary password."
         elif password_error(password):
@@ -485,6 +538,7 @@ def staff_new():
                     errors["email"] = "This email is already registered."
             except Exception:
                 current_app.logger.exception("Duplicate check failed")
+                errors["form"] = "Could not verify the account details. Please try again."
 
         if not errors:
             uid = None
@@ -497,28 +551,31 @@ def staff_new():
                 uid = created.user.id
                 save_profile(
                     uid,
-                    {"role": ROLE_STAFF, "status": STATUS_ACTIVE, "user_type": "IT_STAFF",
+                    {"role": ROLE_STAFF, "status": STATUS_ACTIVE, "user_type": "ICT_STAFF",
                      "first_name": values["first_name"],
-                     "middle_initial": values["middle_initial"] or None,
+                     "middle_name": values["middle_name"] or None,
                      "surname": values["surname"],
                      "approved_by": actor(), "approved_at": now_iso()},
                     base={"full_name": full_name, "username": username, "email": email},
                 )
                 record_password(uid, password, "admin_created")
                 audit(actor(), "STAFF_CREATED", "user", uid, user=username)
-                flash(f"IT Staff account created for {full_name}. They can log in now "
+                flash(f"ICT Staff account created for {full_name}. They can log in now "
                       f"with username \"{username}\" and the temporary password you set.",
                       "success")
                 return redirect(url_for("admin.users"))
-            except Exception:
+            except Exception as exc:
                 current_app.logger.exception("Staff creation failed")
                 if uid:
                     try:
                         get_admin_client().auth.admin.delete_user(uid)
                     except Exception:
                         current_app.logger.exception("Rollback failed")
-                errors["form"] = ("Could not create the account. Check that the email "
-                                  "is new and that the database setup (schema.sql) was run.")
+                if "users_username_lower_key" in str(exc):
+                    errors["username"] = "That username is already taken."
+                else:
+                    errors["form"] = ("Could not create the account. Check that the email "
+                                      "is new and that the database setup (schema.sql) was run.")
 
     return render_template("admin_staff_new.html", errors=errors, values=values)
 
@@ -1036,7 +1093,6 @@ HEALTH_CHECKS = [
     ("kb_votes", "article_id, user_id"),
     ("announcements", "announcement_id, severity, is_active"),
     ("office_closures", "closure_date, reason"),
-    ("security_answers", "user_id"),
     ("password_history", "id, changed_via"),
     ("password_reset_tokens", "id, purpose, used_at"),
 ]

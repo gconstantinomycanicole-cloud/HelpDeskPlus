@@ -6,7 +6,7 @@
 <div class="page-head">
     <div class="greeting" style="margin:0"><h2>{{ heading }}</h2><p>{{ subtitle }}</p></div>
     {% if scope == 'mine' %}<a class="btn btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>
-    {% else %}<a class="btn btn-ghost" href="{{ url_for('tickets.log_ticket') }}">Log a ticket for someone</a>{% endif %}
+    {% elif not read_only_admin %}<a class="btn btn-ghost" href="{{ url_for('tickets.log_ticket') }}">Log a ticket for someone</a>{% endif %}
 </div>
 
 <form class="filters" method="GET" action="{{ url_for(endpoint) }}">

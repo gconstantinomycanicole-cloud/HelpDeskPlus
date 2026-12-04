@@ -39,13 +39,15 @@ def profile():
     needs_department = (me.get("user_type") or "") in ("STUDENT", "FACULTY", "STAFF")
     errors = {}
 
-    first, mi, last = (me.get("first_name"), me.get("middle_initial"), me.get("surname"))
+    first, last = me.get("first_name"), me.get("surname")
+    middle = me.get("middle_name")
     if not (first and last):
-        first, mi, last = split_full_name(me.get("full_name"))
+        first, initial, last = split_full_name(me.get("full_name"))
+        middle = middle or (initial + "." if initial else "")
     year_key = next((k for k, v in YEAR_LEVELS.items() if v == me.get("year_level")), "")
     values = {
-        "first_name": first, "middle_initial": mi or "", "surname": last,
-        "no_middle": not mi,
+        "first_name": first, "middle_name": middle or "", "surname": last,
+        "no_middle": not middle,
         "department": me.get("department") or "", "year_level": year_key,
     }
 
@@ -60,7 +62,7 @@ def profile():
             if not department:
                 errors["department"] = "Please enter your college, department or office."
             elif not DEPT_RE.match(department):
-                errors["department"] = "Use letters, numbers and basic punctuation (2-80 characters)."
+                errors["department"] = "Use letters and spaces only (2-80 characters)."
         if is_student and year not in YEAR_LEVELS:
             errors["year_level"] = "Select your year level."
 
@@ -68,7 +70,7 @@ def profile():
             try:
                 updates = {
                     "full_name": full_name, "first_name": values["first_name"],
-                    "middle_initial": values["middle_initial"] or None,
+                    "middle_name": values["middle_name"],
                     "surname": values["surname"],
                     "department": department or None,
                 }
@@ -229,7 +231,7 @@ def open_notification(notification_id):
 
 
 # ------------------------------------------------------------------ #
-#  IT staff: on duty / away (away = no automatic assignments)        #
+#  ICT staff: on duty / away (away = no automatic assignments)        #
 # ------------------------------------------------------------------ #
 @bp.route("/account/availability", methods=["POST"])
 @role_required(ROLE_STAFF)

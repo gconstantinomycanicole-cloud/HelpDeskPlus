@@ -23,7 +23,7 @@
                 <p class="nav-title">Tickets</p>
                 <a href="{{ url_for('tickets.queue') }}" class="{{ 'active' if ep == 'tickets.queue' }}">{{ 'All Tickets' if role == 'ADMIN' else 'Ticket Queue' }}</a>
                 <a href="{{ url_for('tickets.assigned') }}" class="{{ 'active' if ep == 'tickets.assigned' }}">Assigned to me</a>
-                <a href="{{ url_for('tickets.log_ticket') }}" class="{{ 'active' if ep == 'tickets.log_ticket' }}">Log a Ticket</a>
+                {% if not read_only_admin %}<a href="{{ url_for('tickets.log_ticket') }}" class="{{ 'active' if ep == 'tickets.log_ticket' }}">Log a Ticket</a>{% endif %}
                 <p class="nav-title">Campus</p>
                 <a href="{{ url_for('assets.index') }}" class="{{ 'active' if ep and ep.startswith('assets.') }}">Equipment</a>
             {% endif %}
@@ -32,7 +32,7 @@
             {% if role == 'ADMIN' %}
                 <p class="nav-title">Administration</p>
                 <a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep in ('admin.users', 'admin.user_edit') }}">Manage Users</a>
-                <a href="{{ url_for('admin.staff_new') }}" class="{{ 'active' if ep == 'admin.staff_new' }}">Create IT Staff</a>
+                {% if not read_only_admin %}<a href="{{ url_for('admin.staff_new') }}" class="{{ 'active' if ep == 'admin.staff_new' }}">Create ICT Staff</a>{% endif %}
                 <a href="{{ url_for('admin.categories') }}" class="{{ 'active' if ep == 'admin.categories' }}">Categories</a>
                 <a href="{{ url_for('admin.announcements') }}" class="{{ 'active' if ep == 'admin.announcements' }}">Announcements</a>
                 <a href="{{ url_for('admin.reports') }}" class="{{ 'active' if ep == 'admin.reports' }}">Reports</a>
@@ -80,7 +80,7 @@
             </div>
         </header>
 
-        <main class="page">
+        <main class="page"{% if read_only_admin and ep not in ('account.password', 'account.notifications') %} data-view-only{% endif %}>
             {% include "_announcements.html" %}
             {% include "_flash.html" %}
             {% block page %}{% endblock %}

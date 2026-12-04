@@ -4,7 +4,7 @@
 {% block title %}Edit Account{% endblock %}
 {% block page_title %}Edit Account{% endblock %}
 {% block page %}
-{% set role_options = {'REQUESTER': 'Requester (student, faculty or staff)', 'STAFF': 'IT Staff', 'ADMIN': 'Administrator'} %}
+{% set role_options = {'REQUESTER': 'Requester (student, faculty or staff)', 'STAFF': 'ICT Staff', 'ADMIN': 'Administrator'} %}
 <div class="panels">
     <section class="panel">
         <h3>{{ person.full_name }} <small class="muted">@{{ person.username }}</small></h3>
@@ -15,7 +15,7 @@
             {{ field('id_number', 'ID Number', value=values.id_number, error=errors.id_number,
                      placeholder='Student number or employee ID', validate='idopt', fmt='id', maxlength=20) }}
             {{ field('department', 'Program / College / Office', value=values.department, error=errors.department,
-                     placeholder='e.g. College of Engineering', validate='deptopt', fmt='phrase', maxlength=80) }}
+                     placeholder='e.g. College of Engineering', validate='deptopt', fmt='affiliation', maxlength=80) }}
             {% if is_student %}
                 {{ select_field('year_level', 'Year Level', year_levels, selected=values.year_level,
                                 error=errors.year_level, rule='yearlevel', placeholder='Select year level') }}
@@ -56,7 +56,7 @@
         {% if not is_self %}
         <section class="panel">
             <h3>Password help</h3>
-            <p class="lead" style="margin-bottom:14px">Email this person a one-time link so they can set a new password. Useful for IT staff, who have no security questions.</p>
+            <p class="lead" style="margin-bottom:14px">Email this person a one-time link so they can set a new password.</p>
             <form method="POST" action="{{ url_for('admin.user_send_reset', user_id=person.user_id) }}" data-confirm="Send a password reset email to this user?">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-ghost">Send password reset email</button>

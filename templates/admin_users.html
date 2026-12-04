@@ -3,6 +3,19 @@
 {% block title %}Manage Users{% endblock %}
 {% block page_title %}Manage Users{% endblock %}
 {% block page %}
+<style>
+    /* one tidy row of Disable / Delete / Edit buttons */
+    td.actions-cell { white-space: nowrap; }
+    .user-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
+    .user-actions form { display: inline-flex; margin: 0; }
+    .user-actions .btn { margin: 0; white-space: nowrap; }
+    .user-actions .note { font-size: .78rem; opacity: .75; white-space: nowrap; }
+    /* status and account-type filters share the same look and alignment */
+    .filter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 8px; }
+    .filter-row .tabs { margin: 0; }
+    .filter-label { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; opacity: .65; min-width: 54px; }
+</style>
+
 <div class="page-head">
     <div class="greeting" style="margin:0">
         <h2>Accounts</h2>
@@ -10,18 +23,31 @@
     </div>
     <div class="actions">
         <a class="btn btn-ghost" href="{{ url_for('admin.users_export') }}">Download CSV</a>
-        <a class="btn btn-primary" href="{{ url_for('admin.staff_new') }}">Create IT Staff</a>
+        {% if not read_only_admin %}<a class="btn btn-primary" href="{{ url_for('admin.staff_new') }}">Create ICT Staff</a>{% endif %}
     </div>
 </div>
 
-<nav class="tabs" aria-label="Filter by status">
-    {% for key, label in [('ALL','All'),('PENDING','Pending'),('ACTIVE','Active'),('REJECTED','Rejected'),('DISABLED','Disabled')] %}
-        <a class="tab {{ 'on' if status == key }}" href="{{ url_for('admin.users', status=key, q=q) }}">{{ label }}<small>{{ counts[key] }}</small></a>
-    {% endfor %}
-</nav>
+<div class="filter-row">
+    <span class="filter-label">Status</span>
+    <nav class="tabs" aria-label="Filter by status">
+        {% for key, label in [('ALL','All'),('PENDING','Pending'),('UNVERIFIED','Awaiting email'),('ACTIVE','Active'),('REJECTED','Rejected'),('DISABLED','Disabled')] %}
+            <a class="tab {{ 'on' if status == key }}" href="{{ url_for('admin.users', status=key, q=q, kind=kind or none) }}">{{ label }}<small>{{ counts[key] }}</small></a>
+        {% endfor %}
+    </nav>
+</div>
+<div class="filter-row">
+    <span class="filter-label">Type</span>
+    <nav class="tabs" aria-label="Filter by account type">
+        <a class="tab {{ 'on' if not kind }}" href="{{ url_for('admin.users', status=status, q=q) }}">All types<small>{{ counts['ALL'] }}</small></a>
+        {% for key, label in kinds %}
+            <a class="tab {{ 'on' if kind == key }}" href="{{ url_for('admin.users', status=status, q=q, kind=key) }}">{{ label }}<small>{{ kind_counts[key] }}</small></a>
+        {% endfor %}
+    </nav>
+</div>
 
 <form class="toolbar" method="GET" action="{{ url_for('admin.users') }}">
     <input type="hidden" name="status" value="{{ status }}">
+    {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
     <input type="search" name="q" value="{{ q }}" placeholder="Search name, username, email or ID" aria-label="Search users">
     <button type="submit" class="btn btn-ghost">Search</button>
 </form>
@@ -35,15 +61,36 @@
         <tbody>
         {% for u in users %}
             <tr>
-                <td><strong>{{ u.full_name }}</strong><small>@{{ u.username }}</small></td>
+                <td><strong>{% if read_only_admin and status_of(u) == 'DELETED' %}<a href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ u.full_name }}</a>{% else %}{{ u.full_name }}{% endif %}</strong><small>@{{ u.username }}</small></td>
                 <td>{{ u.email }}</td>
                 <td>{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
                 <td>{{ u.department or '-' }}<small>{{ u.year_level or '' }}</small></td>
-                <td><span class="badge badge-{{ status_of(u)|lower }}">{{ status_of(u)|capitalize }}</span></td>
+                <td>
+                    {% if u.awaiting_email %}
+                        <span class="badge badge-pending">Awaiting email</span><small>Link not opened yet</small>
+                    {% else %}
+                        <span class="badge badge-{{ status_of(u)|lower }}">{{ status_of(u)|capitalize }}</span>
+                    {% endif %}
+                </td>
                 <td>{{ u.created_at|dday }}</td>
-                <td class="actions">
-                    {{ row_actions(u, request.full_path.rstrip('?'), session.user_id) }}
-                    <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">Edit</a>
+                <td class="actions-cell">
+                    <div class="user-actions">
+                        {% if not read_only_admin %}
+                        {% if u.awaiting_email %}
+                            <span class="note">Not confirmed yet</span>
+                            <form method="POST" action="{{ url_for('admin.user_delete', user_id=u.user_id) }}"
+                                  data-confirm="Delete the account of {{ u.full_name }}? This cannot be undone."
+                                  data-confirm-label="Delete" data-confirm-title="Delete this account?">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+                                <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                            </form>
+                        {% else %}
+                            {{ row_actions(u, request.full_path.rstrip('?'), session.user_id) }}
+                        {% endif %}
+                        {% endif %}
+                        <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ 'View' if read_only_admin else 'Edit' }}</a>
+                    </div>
                 </td>
             </tr>
         {% endfor %}

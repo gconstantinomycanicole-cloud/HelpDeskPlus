@@ -1,10 +1,10 @@
 {% extends "app_base.html" %}
 {% from "_macros.html" import field, name_fields, password_rules %}
-{% block title %}Create IT Staff{% endblock %}
-{% block page_title %}Create IT Staff{% endblock %}
+{% block title %}Create ICT Staff{% endblock %}
+{% block page_title %}Create ICT Staff{% endblock %}
 {% block page %}
 <section class="panel form-panel-wide">
-    <h3>New IT Staff account</h3>
+    <h3>New ICT Staff account</h3>
     <p class="lead">The account gets the STAFF role and is active immediately. The staff member logs in from the normal login page with this username and temporary password.</p>
 
     {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
@@ -18,7 +18,7 @@
             {{ field('username', 'Username', value=values.username, error=errors.username,
                      placeholder='e.g. Maria.Santos', validate='username', fmt='username', maxlength=30) }}
             {{ field('email', 'Email Address', type='email', value=values.email, error=errors.email,
-                     placeholder='name@example.com', validate='email') }}
+                     placeholder='name@gmail.com', validate='gmail') }}
         </div>
 
         {{ field('password', 'Temporary Password', type='password', error=errors.password,
@@ -27,7 +27,7 @@
         {{ password_rules('password') }}
 
         <div class="btn-row">
-            <button type="submit" class="btn btn-primary">Create IT Staff Account</button>
+            <button type="submit" class="btn btn-primary">Create ICT Staff Account</button>
             <button type="button" class="btn btn-ghost" data-clear>Clear</button>
         </div>
     </form>

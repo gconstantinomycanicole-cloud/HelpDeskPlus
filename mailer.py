@@ -140,6 +140,20 @@ def _wrap(heading, body_html, button_label=None, button_url=None):
 </td></tr></table></body></html>"""
 
 
+def send_reset_code(to, code, minutes):
+    text = (
+        f"Your HelpDesk+ password reset code is {code}. "
+        f"It expires in {minutes} minutes and can only be used once. "
+        "If you did not request a reset, you can ignore this email."
+    )
+    page = _wrap(
+        "Reset your password",
+        f"<p>Your password reset code is <strong>{code}</strong>.</p>"
+        f"<p>It expires in {minutes} minutes and can only be used once.</p>"
+        "<p>If you did not request a reset, you can ignore this email.</p>",
+    )
+    return send_email(to, "Your HelpDesk+ password reset code", text, page)
+
 def send_reset_link(to, name, link, minutes, allow_console=False):
     text = (
         f"Hello {name},\n\n"
@@ -173,7 +187,7 @@ def send_password_changed(to, name, when, method, recovery_url, allow_console=Fa
         "If you made this change, no further action is needed.\n"
         "If you did NOT make this change, reset your password immediately"
         + (f" here:\n{recovery_url}\nand" if recovery_url else " and")
-        + " contact the IT office.\n\n- HelpDesk+, Marikina Polytechnic College"
+        + " contact the ICT Office.\n\n- HelpDesk+, Marikina Polytechnic College"
     )
     body = (
         f"<p>Hello {html.escape(name)},</p>"
@@ -181,7 +195,7 @@ def send_password_changed(to, name, when, method, recovery_url, allow_console=Fa
         f"using {html.escape(method)}.</p>"
         "<p>If you made this change, no further action is needed.</p>"
         '<p style="background:#fdecea;color:#b4231b;padding:12px 14px;border-radius:8px">'
-        "Didn't make this change? Reset your password right away and contact the IT office.</p>"
+        "Didn't make this change? Reset your password right away and contact the ICT Office.</p>"
     )
     page = _wrap("Your password was updated", body,
                  "Reset my password" if recovery_url else None, recovery_url or None)

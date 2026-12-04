@@ -26,11 +26,11 @@
 {% endmacro %}
 
 {% macro select_field(id, label, options, selected='', error='', rule='select',
-                      sq=false, placeholder='Select a question', hint='', disabled=false) %}
+                      placeholder='Select an option', hint='', disabled=false) %}
 <div class="field {{ 'has-error' if error }}">
     <label for="{{ id }}">{{ label }}</label>
     <select id="{{ id }}" name="{{ id }}" data-validate="{{ rule }}"
-            {% if sq %}data-sq{% endif %} {% if disabled %}disabled{% endif %}
+            {% if disabled %}disabled{% endif %}
             aria-describedby="{{ id }}-error">
         <option value="">{{ placeholder }}</option>
         {% for key, text in options.items() %}
@@ -47,16 +47,16 @@
     {{ field('first_name', 'First Name', value=values.first_name, error=errors.first_name,
              placeholder='e.g. Juan', autocomplete='given-name', validate='firstname',
              fmt='name', maxlength=40) }}
-    {{ field('middle_initial', 'M.I.', value=values.middle_initial, error=errors.middle_initial,
-             placeholder='D', autocomplete='off', validate='mi', fmt='initial',
-             maxlength=1, disabled=values.no_middle) }}
+    {{ field('middle_name', 'Middle Name', value=values.middle_name, error=errors.middle_name,
+             placeholder='e.g. Santos', autocomplete='additional-name', validate='middlename', fmt='name',
+             maxlength=40, disabled=values.no_middle) }}
     {{ field('surname', 'Surname', value=values.surname, error=errors.surname,
              placeholder='e.g. Dela Cruz', autocomplete='family-name', validate='surname',
              fmt='name', maxlength=40) }}
 </div>
 <label class="check">
     <input type="checkbox" id="no_middle" name="no_middle"
-           data-no-middle="middle_initial" {{ 'checked' if values.no_middle }}>
+           data-no-middle="middle_name" {{ 'checked' if values.no_middle }}>
     I don't have a middle name
 </label>
 {% endmacro %}

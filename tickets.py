@@ -323,7 +323,7 @@ def create_ticket(requester_id, created_by, source, values, asset):
     }).execute().data[0]
     ticket_id, number = row["ticket_id"], row["ticket_number"]
 
-    note = "Ticket submitted" if source == "WEB" else f"Ticket logged by IT staff ({SOURCES[source].lower()})"
+    note = "Ticket submitted" if source == "WEB" else f"Ticket logged by ICT staff ({SOURCES[source].lower()})"
     record_history(ticket_id, created_by, "CREATED", None, "OPEN", note)
 
     assigned_to = None

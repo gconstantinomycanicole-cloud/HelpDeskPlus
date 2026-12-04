@@ -167,7 +167,7 @@ input[type="password"]::-webkit-contacts-auto-fill-button { visibility: hidden; 
 .form-section p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
 .row-end { text-align: right; margin: -6px 0 6px; font-size: 14px; }
 
-.name-grid { display: grid; grid-template-columns: 1.5fr .6fr 1.5fr; gap: 0 12px; }
+.name-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
 .check { display: flex; align-items: center; gap: 8px; margin: -4px 0 16px; font-size: 14px; color: var(--muted); cursor: pointer; }
 .check input { width: 17px; height: 17px; accent-color: var(--primary); margin: 0; }
 

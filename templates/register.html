@@ -15,7 +15,7 @@
 
     {{ select_field('user_type', 'I am a', user_types, selected=values.user_type,
                     error=errors.user_type, rule='usertype', placeholder='Select user type',
-                    hint='Staff means school employees. IT Staff accounts are created by the admin.') }}
+                    hint='Staff means school employees. ICT Staff accounts are created by the admin.') }}
 
     {# Details that depend on the user type (shown/hidden by JavaScript) #}
     <div data-type-section="STUDENT" {% if values.user_type != 'STUDENT' %}hidden{% endif %}>
@@ -28,7 +28,7 @@
                             disabled=(values.user_type != 'STUDENT')) }}
         </div>
         {{ field('program', 'Program / Course', value=values.program, error=errors.program,
-                 placeholder='e.g. BS Information Technology', validate='dept', fmt='phrase', maxlength=80,
+                 placeholder='e.g. BS Information Technology', validate='dept', fmt='affiliation', maxlength=80,
                  disabled=(values.user_type != 'STUDENT')) }}
     </div>
 
@@ -38,7 +38,7 @@
                      placeholder='e.g. EMP-0123', validate='idnumber', fmt='id', maxlength=20,
                      disabled=(values.user_type not in ('FACULTY', 'STAFF'))) }}
             {{ field('department', 'College / Department', value=values.department, error=errors.department,
-                     placeholder='e.g. College of Education', validate='dept', fmt='phrase', maxlength=80,
+                     placeholder='e.g. College of Education', validate='dept', fmt='affiliation', maxlength=80,
                      disabled=(values.user_type not in ('FACULTY', 'STAFF'))) }}
         </div>
     </div>
@@ -48,7 +48,7 @@
                  placeholder='e.g. Juan.DelaCruz', autocomplete='username',
                  validate='username', fmt='username', maxlength=30) }}
         {{ field('email', 'Email Address', type='email', value=values.email, error=errors.email,
-                 placeholder='name@example.com', autocomplete='email', validate='email') }}
+                 placeholder='name@gmail.com', autocomplete='email', validate='gmail') }}
     </div>
 
     {{ field('password', 'Password', type='password', error=errors.password,
@@ -59,18 +59,6 @@
     {{ field('confirm_password', 'Confirm Password', type='password', error=errors.confirm_password,
              placeholder='Re-enter your password', autocomplete='new-password',
              validate='confirm', match='password', password=true, maxlength=64) }}
-
-    <div class="form-section">
-        <h3>Security questions</h3>
-        <p>You will answer these if you ever need to reset your password. Letters, numbers and symbols are allowed (up to 60 characters). Answers are not case sensitive.</p>
-    </div>
-
-    {% for i in (1, 2, 3) %}
-        {{ select_field('question_' ~ i, 'Question ' ~ i, questions, sq=true,
-                        selected=values['question_' ~ i], error=errors['question_' ~ i]) }}
-        {{ field('answer_' ~ i, 'Answer ' ~ i, error=errors['answer_' ~ i],
-                 placeholder='Your answer', validate='answer', fmt='answer', maxlength=60) }}
-    {% endfor %}
 
     <label class="check big {{ 'consent-error' if errors.consent }}">
         <input type="checkbox" name="consent" id="consent" data-consent {{ 'checked' if values.consent }}>

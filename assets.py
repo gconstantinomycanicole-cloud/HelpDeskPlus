@@ -168,10 +168,14 @@ def qr_svg(asset_id):
 def labels():
     """A4 sheet of QR labels (3 x 8) ready to print and cut."""
     ids = [int(i) for i in request.args.getlist("id") if i.isdigit()][:240]
+    if not ids and request.args.get("all") != "1":
+        # nothing ticked: ask first instead of opening a sheet with every registered item
+        flash("Please select at least one piece of equipment first, then click Print QR labels.", "error")
+        return redirect(url_for("assets.index"))
     query = db().table("assets").select("*").order("asset_tag")
     if ids:
         query = query.in_("asset_id", ids)
-    else:
+    else:                                   # the "print labels for all" button
         status = request.args.get("status", "")
         if status in ASSET_STATUSES:
             query = query.eq("status", status)

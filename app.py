@@ -14,6 +14,7 @@ import gzip
 import logging
 import os
 import secrets
+import uuid
 from datetime import datetime, timedelta
 from logging.handlers import RotatingFileHandler
 
@@ -105,6 +106,7 @@ def inject_globals():
     return {
         "current_year": datetime.now().year,
         "nav_user": nav_user,
+        "read_only_admin": bool(profile and is_read_only_admin(profile)),
         "user_types": USER_TYPES,
         "csp_nonce": g.get("csp_nonce", ""),
         "announcements": active_announcements() if profile else [],
@@ -248,20 +250,15 @@ def register():
 
     if request.method == "POST":
         f = request.form
-        values, full_name = parse_name(f, errors)
+        values, full_name = parse_name(f, errors, new_account=True)
 
         user_type = f.get("user_type", "").upper()
         username = clean_username(f.get("username", ""))
         email = f.get("email", "").strip().lower()
         password = f.get("password", "")
         confirm = f.get("confirm_password", "")
-        questions = [f.get(f"question_{i}", "") for i in (1, 2, 3)]
-        answers = [f.get(f"answer_{i}", "") for i in (1, 2, 3)]
-
         values.update({
             "user_type": user_type, "username": username, "email": email,
-            "question_1": questions[0], "question_2": questions[1],
-            "question_3": questions[2],
         })
 
         if user_type not in USER_TYPES:
@@ -275,13 +272,13 @@ def register():
 
         if not username:
             errors["username"] = "Please choose a username."
-        elif not NEW_USERNAME_RE.match(username):
+        elif not NEW_USERNAME_RE.fullmatch(username):
             errors["username"] = USERNAME_RULE
 
         if not email:
             errors["email"] = "Please enter your email address."
-        elif not EMAIL_RE.match(email):
-            errors["email"] = "Enter a valid email, e.g. name@example.com."
+        elif not GMAIL_RE.fullmatch(email):
+            errors["email"] = "Enter a valid Gmail address, e.g. name@gmail.com."
 
         if not password:
             errors["password"] = "Please create a password."
@@ -292,17 +289,6 @@ def register():
             errors["confirm_password"] = "Please confirm your password."
         elif confirm != password:
             errors["confirm_password"] = "Passwords do not match."
-
-        for i in (1, 2, 3):
-            if questions[i - 1] not in SECURITY_QUESTIONS:
-                errors[f"question_{i}"] = "Select a security question."
-            problem = answer_error(answers[i - 1])
-            if problem:
-                errors[f"answer_{i}"] = problem
-        if len(set(questions)) < 3 and not any(
-            f"question_{i}" in errors for i in (1, 2, 3)
-        ):
-            errors["question_2"] = "Choose three different questions."
 
         if not errors and not admin_available():
             errors["form"] = (
@@ -324,14 +310,17 @@ def register():
                     )
             except Exception:
                 app.logger.exception("Duplicate check failed")
+                errors["form"] = "Could not verify your account details. Please try again."
 
         if not errors:
+            uid = None
+            profile_saved = False
             try:
                 options = {"data": {
                     "full_name": full_name,
                     "username": username,
                     "first_name": values["first_name"],
-                    "middle_initial": values["middle_initial"],
+                    "middle_name": values["middle_name"],
                     "surname": values["surname"],
                     "user_type": user_type,
                 }}
@@ -352,43 +341,44 @@ def register():
                 else:
                     uid = result.user.id
                     # New accounts always start as PENDING until approved.
+                    # Supabase tells us straight away if confirmation is switched off.
+                    confirmed_now = bool(getattr(result.user, "email_confirmed_at", None))
                     save_profile(
                         uid,
                         {"user_type": user_type, "status": STATUS_PENDING,
                          "consent_at": now_iso(),
+                         "email_confirmed_at": now_iso() if confirmed_now else None,
                          "first_name": values["first_name"],
-                         "middle_initial": values["middle_initial"] or None,
+                         "middle_name": values["middle_name"] or None,
                          "surname": values["surname"],
                          **aff_fields},
                         base={"full_name": full_name, "username": username,
                               "email": email},
                     )
-                    row = {"user_id": uid}
-                    for i in (1, 2, 3):
-                        row[f"question_{i}"] = questions[i - 1]
-                        row[f"answer_{i}_hash"] = generate_password_hash(
-                            normalize_answer(answers[i - 1])
-                        )
-                    get_admin_client().table("security_answers") \
-                        .upsert(row).execute()
+                    profile_saved = True
                     record_password(uid, password, "registration")
-                    notify_roles(
-                        [ROLE_ADMIN], "New registration waiting for approval",
-                        f"{full_name} ({USER_TYPES[user_type]}) registered and "
-                        f"is waiting for approval.",
-                    )
-
-                    flash(
-                        "Account created. Verify your email using the link "
-                        "we sent you, then wait for an admin to approve "
-                        "your account.",
-                        "success",
-                    )
+                    if confirmed_now:
+                        announce_registration(uid)
+                        flash("Account created. Please wait for an administrator to approve "
+                              "your account. We will email you the result.", "success")
+                    else:
+                        # The administrators are told only AFTER the confirmation link is opened
+                        # (see sync_email_confirmations in core.py).
+                        flash(f"Account created. Step 1: open the confirmation link we sent to "
+                              f"{mask_email(email)}. Step 2: after that, your request goes to an "
+                              f"administrator for approval.", "success")
                     return redirect(url_for("login"))
 
             except Exception as exc:
                 app.logger.exception("Registration failed")
-                if "already" in str(exc).lower():
+                if uid and not profile_saved:
+                    try:
+                        get_admin_client().auth.admin.delete_user(uid)
+                    except Exception:
+                        app.logger.exception("Could not roll back registration")
+                if "users_username_lower_key" in str(exc):
+                    errors["username"] = "That username is already taken."
+                elif "already" in str(exc).lower():
                     errors["email"] = "This email is already registered."
                 else:
                     errors["form"] = (
@@ -398,11 +388,11 @@ def register():
 
     return render_template(
         "register.html", errors=errors, values=values,
-        questions=SECURITY_QUESTIONS, year_levels=YEAR_LEVELS,
+        year_levels=YEAR_LEVELS,
     )
 
 # ------------------------------------------------------------------ #
-#  Login  (everyone: requesters, IT staff, admin)                    #
+#  Login  (everyone: requesters, ICT staff, admin)                    #
 # ------------------------------------------------------------------ #
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -415,6 +405,7 @@ def login():
         identifier = request.form.get("identifier", "").strip()
         password = request.form.get("password", "")
         values = {"identifier": identifier}
+        email = identifier if "@" in identifier else None
 
         if not identifier:
             errors["identifier"] = "Please enter your username or email."
@@ -461,6 +452,9 @@ def login():
                                 "Please contact the administrator."
                             )
                         elif status_of(profile) != STATUS_ACTIVE:
+                            if status_of(profile) == STATUS_PENDING and not profile.get("email_confirmed_at"):
+                                # signing in proves the email was confirmed: tell the administrators now
+                                mark_email_confirmed(result.user.id)
                             errors["form"] = STATUS_MESSAGES.get(
                                 status_of(profile),
                                 STATUS_MESSAGES[STATUS_PENDING],
@@ -485,17 +479,15 @@ def login():
                 app.logger.exception("Login failed")
                 rate_hit(rl_key)
                 if "not confirmed" in str(exc).lower():
-                    errors["form"] = (
-                        "Please verify your email first. Check your inbox "
-                        "for the confirmation link."
-                    )
+                    # the link may have expired: send a new one instead of leaving them stuck
+                    errors["form"] = resend_confirmation_email(email)
                 else:
                     errors["form"] = "Invalid username/email or password."
 
     return render_template("login.html", errors=errors, values=values)
 
 # ------------------------------------------------------------------ #
-#  Forgot password: choose email link OR security questions          #
+#  Forgot password: one-time email code          #
 # ------------------------------------------------------------------ #
 def get_reset(*stages):
     state = session.get("reset")
@@ -515,222 +507,118 @@ def forgot_password():
         return redirect(url_for("dashboard"))
 
     errors, values = {}, {}
-
     if request.method == "POST":
-        identifier = request.form.get("identifier", "").strip()
-        values = {"identifier": identifier}
-
-        if not identifier:
-            errors["identifier"] = "Please enter your username or email."
-        elif "@" in identifier and not EMAIL_RE.match(identifier):
-            errors["identifier"] = "Enter a valid email address."
-        elif "@" not in identifier and not USERNAME_RE.match(identifier):
-            errors["identifier"] = "Enter a valid username."
+        email = request.form.get("email", "").strip().lower()
+        values["email"] = email
+        if not EMAIL_RE.fullmatch(email):
+            errors["email"] = "Enter the email address registered to your account."
         elif not admin_available():
             errors["form"] = "Password recovery is not configured yet."
 
-        rl_key = f"recover:{request.remote_addr}"
-        if not errors and rate_blocked(rl_key, 10, 600):
-            errors["form"] = "Too many attempts. Please wait a few minutes."
         if not errors:
-            rate_hit(rl_key)
-            try:
-                user = find_user(identifier)
-                if user:
-                    session["reset"] = {
-                        "user_id": user["user_id"],
-                        "masked_email": mask_email(user.get("email")),
-                        "stage": "method",
-                        "attempts": 0,
-                        "exp": time.time() + RECOVERY_WINDOW_SECONDS,
-                    }
-                    return redirect(url_for("forgot_method"))
-                errors["form"] = (
-                    "We couldn't find an account with that username or email."
-                )
-            except Exception:
-                app.logger.exception("Recovery lookup failed")
-                errors["form"] = "Something went wrong. Please try again."
+            session.pop("reset", None)
+            limit = f"recover:{request.remote_addr}"
+            if rate_blocked(limit, 10, 600):
+                errors["form"] = "Too many requests. Please wait a few minutes."
+            else:
+                rate_hit(limit)
+                return send_recovery_code(email)
 
     return render_template(
         "forgot_password.html", step="identify", errors=errors, values=values
     )
 
-@app.route("/forgot-password/method", methods=["GET", "POST"])
-def forgot_method():
-    state = get_reset("method", "emailed", "questions")
-    if not state:
-        return restart_recovery()
-
+def send_recovery_code(email):
+    challenge = str(uuid.uuid4())
     try:
-        has_questions = fetch_security_row(state["user_id"]) is not None
+        user = find_user(email)
+        if user and not user["email"].endswith("@deleted.invalid"):
+            issued = create_reset_code(user["user_id"])
+            if issued:
+                challenge, code = issued
+                result = mailer.send_reset_code(user["email"], code, RESET_CODE_MINUTES)
+                if result == "failed":
+                    app.logger.warning("Password recovery email could not be sent")
     except Exception:
-        app.logger.exception("Security question lookup failed")
-        has_questions = False
+        app.logger.exception("Password recovery email failed")
 
-    errors = {}
-
-    if request.method == "POST":
-        method = request.form.get("method", "")
-
-        if method == "questions":
-            if not has_questions:
-                errors["form"] = (
-                    "This account has no security questions. Use the email "
-                    "link, or ask the administrator to reset your password."
-                )
-            else:
-                state.update(stage="questions", attempts=0,
-                             exp=time.time() + RECOVERY_WINDOW_SECONDS)
-                session["reset"] = state
-                return redirect(url_for("forgot_verify"))
-
-        elif method == "email":
-            try:
-                profile = load_profile(state["user_id"])
-                if not profile or not profile.get("email"):
-                    errors["form"] = "No email address is on file for this account."
-                else:
-                    token = create_reset_token(state["user_id"])
-                    if token is None:
-                        errors["form"] = (
-                            "Too many reset emails were requested. Please "
-                            "wait an hour, or use your security questions."
-                        )
-                    else:
-                        result = mailer.send_reset_link(
-                            profile["email"],
-                            profile.get("full_name") or profile.get("username") or "there",
-                            app_url("reset_with_token", token=token),
-                            RESET_TOKEN_MINUTES, allow_console=app.debug,
-                        )
-                        if result == "failed":
-                            errors["form"] = (
-                                "We couldn't send the email right now. "
-                                "Try again later, or use your security questions."
-                            )
-                        else:
-                            state.update(stage="emailed",
-                                         exp=time.time() + RECOVERY_WINDOW_SECONDS)
-                            session["reset"] = state
-                            return redirect(url_for("forgot_sent"))
-            except EmailLinkError:
-                errors["form"] = (
-                    "Email links are not set up on this server yet "
-                    "(APP_BASE_URL is missing). Use your security "
-                    "questions, or contact the administrator."
-                )
-            except Exception:
-                app.logger.exception("Reset email failed")
-                errors["form"] = "Something went wrong. Please try again."
-        else:
-            errors["form"] = "Please choose a recovery method."
-
-    return render_template(
-        "forgot_password.html", step="method", errors=errors, values={},
-        masked_email=state["masked_email"], has_questions=has_questions,
-        minutes=RESET_TOKEN_MINUTES,
-    )
-
-@app.route("/forgot-password/sent")
-def forgot_sent():
-    state = get_reset("emailed")
-    if not state:
-        return restart_recovery()
-    try:
-        has_questions = fetch_security_row(state["user_id"]) is not None
-    except Exception:
-        has_questions = False
-    return render_template(
-        "forgot_password.html", step="sent", errors={}, values={},
-        masked_email=state["masked_email"], has_questions=has_questions,
-        minutes=RESET_TOKEN_MINUTES,
-    )
+    session["reset"] = {
+        "stage": "otp", "challenge": challenge, "email": email,
+        "exp": time.time() + RESET_CODE_MINUTES * 60,
+    }
+    return redirect(url_for("forgot_verify"))
 
 @app.route("/forgot-password/verify", methods=["GET", "POST"])
 def forgot_verify():
-    state = get_reset("questions")
+    if session.get("access_token"):
+        return redirect(url_for("dashboard"))
+    state = get_reset("otp")
     if not state:
         return restart_recovery()
 
-    try:
-        row = fetch_security_row(state["user_id"])
-    except Exception:
-        app.logger.exception("Security question lookup failed")
-        row = None
-    if not row:
-        session.pop("reset", None)
-        flash("Recovery questions are unavailable for this account.", "error")
-        return redirect(url_for("forgot_password"))
-
-    question_list = [
-        SECURITY_QUESTIONS.get(row[f"question_{i}"], "Security question")
-        for i in (1, 2, 3)
-    ]
     errors = {}
-
     if request.method == "POST":
-        answers = [request.form.get(f"answer_{i}", "") for i in (1, 2, 3)]
-        for i in (1, 2, 3):
-            problem = answer_error(answers[i - 1], "Please answer this question.")
-            if problem:
-                errors[f"answer_{i}"] = problem
-
-        if not errors:
-            matches = [
-                check_password_hash(
-                    row[f"answer_{i}_hash"], normalize_answer(answers[i - 1])
-                )
-                for i in (1, 2, 3)
-            ]
-            if all(matches):
-                state.update(stage="reset", exp=time.time() + RECOVERY_WINDOW_SECONDS)
-                session["reset"] = state
-                return redirect(url_for("forgot_reset"))
-
-            state["attempts"] += 1
-            if state["attempts"] >= MAX_RECOVERY_ATTEMPTS:
-                session.pop("reset", None)
-                flash("Too many incorrect attempts. Please start over.", "error")
-                return redirect(url_for("forgot_password"))
-            session["reset"] = state
-            left = MAX_RECOVERY_ATTEMPTS - state["attempts"]
-            errors["form"] = (
-                f"One or more answers are incorrect. "
-                f"{left} attempt{'s' if left != 1 else ''} remaining."
-            )
+        if request.form.get("resend"):
+            limit = f"recover:{request.remote_addr}"
+            if not rate_blocked(limit, 10, 600):
+                rate_hit(limit)
+                return send_recovery_code(state["email"])
+            errors["form"] = "Too many requests. Please wait a few minutes."
+        else:
+            code = request.form.get("code", "").strip()
+            if not re.fullmatch(r"[0-9]{6}", code):
+                errors["code"] = "Enter the six-digit code."
+            else:
+                try:
+                    grant = verify_reset_code(state["challenge"], code)
+                except Exception:
+                    app.logger.exception("Password recovery code verification failed")
+                    grant = None
+                if grant:
+                    session["reset"] = {
+                        "stage": "otp_verified", "challenge": state["challenge"],
+                        "grant": grant, "exp": time.time() + RESET_CODE_MINUTES * 60,
+                    }
+                    return redirect(url_for("forgot_reset"))
+                errors["code"] = "This code is invalid or has expired. Request a new code if needed."
 
     return render_template(
         "forgot_password.html", step="verify", errors=errors, values={},
-        question_list=question_list,
+        minutes=RESET_CODE_MINUTES,
     )
 
 @app.route("/forgot-password/reset", methods=["GET", "POST"])
 def forgot_reset():
-    """New password after the security questions were answered correctly."""
-    state = get_reset("reset")
+    if session.get("access_token"):
+        return redirect(url_for("dashboard"))
+    state = get_reset("otp_verified")
     if not state:
         return restart_recovery()
 
     errors = {}
-
     if request.method == "POST":
         password = validate_new_password(request.form, errors)
         if not errors:
-            error, emailed = change_password(
-                state["user_id"], password, "security_questions"
-            )
-            if error:
-                errors["password"] = error
-            else:
-                session.pop("reset", None)
-                flash(
-                    "Password updated"
-                    + (" and a confirmation email was sent. " if emailed else ". ")
-                    + "You can now log in.",
-                    "success",
-                )
-                return redirect(url_for("login"))
+            try:
+                record = claim_reset_grant(state["challenge"], state["grant"])
+                if not record:
+                    return restart_recovery()
+                error, emailed = change_password(record["user_id"], password, "email_otp")
+                if error:
+                    release_reset_grant(record)
+                    errors["password"] = error
+                else:
+                    session.pop("reset", None)
+                    flash(
+                        "Password updated"
+                        + (" and a confirmation email was sent. " if emailed else ". ")
+                        + "You can now log in.",
+                        "success",
+                    )
+                    return redirect(url_for("login"))
+            except Exception:
+                app.logger.exception("Password reset failed")
+                return restart_recovery()
 
     return render_template(
         "forgot_password.html", step="reset", errors=errors, values={}
@@ -779,7 +667,7 @@ def reset_with_token(token):
 
 
 # ------------------------------------------------------------------ #
-#  Dashboard (different for requester, IT staff and admin)           #
+#  Dashboard (different for requester, ICT staff and admin)           #
 # ------------------------------------------------------------------ #
 TICKET_COLS = (
     "ticket_id, ticket_number, title, status, priority, created_at, due_at, "
@@ -874,8 +762,16 @@ def dashboard():
                 ts = parse_ts(row.get("resolved_at"))
                 return bool(ts and ts >= week_ago)
 
+            confirmed_pending = [u for u in users if status_of(u) == STATUS_PENDING
+                                 and u.get("email_confirmed_at")]
+            on_duty = [u for u in users if role_of(u) == ROLE_STAFF
+                       and status_of(u) == STATUS_ACTIVE and u.get("is_available", True)
+                       and is_online(u)] if is_open_at() else []
             ctx["stats"] = {
-                "pending": sum(1 for u in users if status_of(u) == STATUS_PENDING),
+                # only registrations whose email link was opened are waiting for the admin
+                "pending": len(confirmed_pending),
+                "awaiting_email": sum(1 for u in users if status_of(u) == STATUS_PENDING
+                                      and not u.get("email_confirmed_at")),
                 "active": sum(1 for u in users if status_of(u) == STATUS_ACTIVE),
                 "staff": sum(1 for u in users if role_of(u) == ROLE_STAFF and status_of(u) == STATUS_ACTIVE),
                 "total": len(users),
@@ -885,11 +781,14 @@ def dashboard():
                 "overdue": sum(1 for t in tickets if t.get("is_overdue")),
                 "resolved_week": sum(1 for t in tickets if resolved_recently(t)),
                 # on duty = switched on duty, signed in right now, and the office is open
-                "on_duty": sum(1 for u in users if role_of(u) == ROLE_STAFF
-                               and status_of(u) == STATUS_ACTIVE and u.get("is_available", True)
-                               and is_online(u)) if is_open_at() else 0,
+                "on_duty": len(on_duty),
             }
-            ctx["pending"] = [u for u in users if status_of(u) == STATUS_PENDING][:5]
+            ctx["pending"] = confirmed_pending[:5]
+            ctx["on_duty_staff"] = sorted(
+                ({"name": u.get("full_name") or u.get("username") or "", "username": u.get("username") or "",
+                  "department": u.get("department") or ""} for u in on_duty),
+                key=lambda p: p["name"].lower())
+            ctx["office_open"] = bool(is_open_at())
             ctx["recent"] = recent
             ctx["hotspots"] = hot
             per_day = {}
@@ -915,8 +814,11 @@ def dashboard():
                                   "resolved_month": 0, "late_response": 0})
     else:
         ctx.setdefault("stats", {"pending": 0, "active": 0, "staff": 0, "total": 0, "tickets": 0, "open": 0,
-                                 "unassigned": 0, "overdue": 0, "resolved_week": 0, "on_duty": 0})
+                                 "unassigned": 0, "overdue": 0, "resolved_week": 0, "on_duty": 0,
+                                 "awaiting_email": 0})
         ctx.setdefault("pending", [])
+        ctx.setdefault("on_duty_staff", [])
+        ctx.setdefault("office_open", True)
         ctx.setdefault("trend", [])
 
     return render_template("dashboard.html", **ctx)
@@ -945,7 +847,7 @@ def presence_ping():
     if not profile or status_of(profile) != STATUS_ACTIVE:
         return jsonify(ok=False), 401
     touch_presence(uid)
-    if role_of(profile) in (ROLE_STAFF, ROLE_ADMIN):
+    if role_of(profile) == ROLE_STAFF or is_main_admin(profile):
         maybe_assign_waiting()
     return jsonify(ok=True)
 
@@ -957,7 +859,12 @@ def privacy():
 
 @app.route("/email-confirmed")
 def email_confirmed():
-    """Where the confirmation email sends people. The page itself shows the result."""
+    """Where the confirmation email sends people. The page itself shows the result.
+    Opening the link is also the moment the administrators get told about the registration."""
+    try:
+        sync_email_confirmations(force=True)
+    except Exception:
+        app.logger.exception("Could not check email confirmations")
     return render_template("email_confirmed.html")
 
 

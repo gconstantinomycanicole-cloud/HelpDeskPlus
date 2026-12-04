@@ -81,18 +81,36 @@ end $$;
 -- ---------------------------------------------------------------------
 -- 1. users
 -- ---------------------------------------------------------------------
-alter table public.users add column if not exists user_type      text;       -- STUDENT / FACULTY / STAFF / IT_STAFF
+alter table public.users add column if not exists user_type      text;       -- STUDENT / FACULTY / STAFF / ICT_STAFF
 alter table public.users add column if not exists id_number      text;       -- student number or employee ID
+alter table public.users add column if not exists last_seen_at   timestamptz; -- "online now" (updated while the site is open)
 alter table public.users add column if not exists department     text;
 alter table public.users add column if not exists year_level     text;
 alter table public.users add column if not exists first_name     text;
-alter table public.users add column if not exists middle_initial text;
+-- Preserve existing initials when upgrading an older deployment.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public'
+             and table_name = 'users' and column_name = 'middle_initial') then
+    if exists (select 1 from information_schema.columns where table_schema = 'public'
+               and table_name = 'users' and column_name = 'middle_name') then
+      update public.users set middle_name = middle_initial
+        where middle_name is null and middle_initial is not null;
+      alter table public.users drop column middle_initial;
+    else
+      alter table public.users rename column middle_initial to middle_name;
+    end if;
+  end if;
+end $$;
+alter table public.users add column if not exists middle_name text;
+alter table public.users add column if not exists email_confirmed_at timestamptz;
+alter table public.users add column if not exists admin_notified_at timestamptz;
 alter table public.users add column if not exists surname        text;
 alter table public.users drop column if exists phone;
 alter table public.users add column if not exists approved_by    uuid references public.users(user_id) on delete set null;
 alter table public.users add column if not exists approved_at    timestamptz;
 alter table public.users add column if not exists last_login_at  timestamptz;
-alter table public.users add column if not exists is_available   boolean not null default true;   -- IT staff: on duty?
+alter table public.users add column if not exists is_available   boolean not null default true;   -- ICT staff: on duty?
 alter table public.users add column if not exists consent_at     timestamptz;                      -- accepted the privacy notice
 alter table public.users add column if not exists deleted_at     timestamptz;
 alter table public.users add column if not exists updated_at     timestamptz not null default now();
@@ -112,8 +130,9 @@ begin
 end $$;
 
 alter table public.users drop constraint if exists users_user_type_check;
+update public.users set user_type = 'ICT_STAFF' where user_type = 'IT_STAFF';
 alter table public.users add constraint users_user_type_check
-  check (user_type is null or user_type in ('STUDENT', 'FACULTY', 'STAFF', 'IT_STAFF')) not valid;
+  check (user_type is null or user_type in ('STUDENT', 'FACULTY', 'STAFF', 'ICT_STAFF')) not valid;
 
 create index if not exists users_status_idx  on public.users (status);
 create index if not exists users_role_idx    on public.users (role);
@@ -232,7 +251,7 @@ begin
   if staff is not null and not exists (
     select 1 from public.users u where u.user_id = staff and u.role in ('STAFF', 'ADMIN')
   ) then
-    raise exception 'Tickets can only be assigned to IT staff or administrators';
+    raise exception 'Tickets can only be assigned to ICT staff or administrators';
   end if;
 end $$;
 
@@ -393,20 +412,20 @@ create table if not exists public.announcements (          -- campus-wide notice
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.office_closures (         -- holidays / days the IT office is closed
+  closure_date date primary key,
+  reason     text not null default '' check (char_length(reason) <= 80),
+  created_by uuid references public.users(user_id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.tickets add column if not exists after_hours boolean not null default false;  -- received while the office was closed
+
 
 -- ---------------------------------------------------------------------
--- 8. Passwords: hashed history, security answers, email reset links
+-- 8. Passwords: hashed history, email codes and administrator reset links
 -- ---------------------------------------------------------------------
-create table if not exists public.security_answers (
-  user_id        uuid primary key references auth.users(id) on delete cascade,
-  question_1     text not null,
-  answer_1_hash  text not null,
-  question_2     text not null,
-  answer_2_hash  text not null,
-  question_3     text not null,
-  answer_3_hash  text not null,
-  created_at     timestamptz not null default now()
-);
+drop table if exists public.security_answers;
 
 create table if not exists public.password_history (
   id            bigint generated always as identity primary key,
@@ -417,7 +436,7 @@ create table if not exists public.password_history (
 );
 alter table public.password_history drop constraint if exists password_history_via_check;
 alter table public.password_history add constraint password_history_via_check
-  check (changed_via in ('registration', 'email_link', 'security_questions', 'admin_created', 'account_settings')) not valid;
+  check (changed_via in ('registration', 'email_link', 'security_questions', 'email_otp', 'admin_created', 'account_settings')) not valid;
 create index if not exists password_history_user_idx on public.password_history (user_id, changed_at desc);
 
 create table if not exists public.password_reset_tokens (
@@ -431,7 +450,10 @@ create table if not exists public.password_reset_tokens (
 alter table public.password_reset_tokens add column if not exists purpose text not null default 'RESET';
 alter table public.password_reset_tokens drop constraint if exists password_reset_tokens_purpose_check;
 alter table public.password_reset_tokens add constraint password_reset_tokens_purpose_check
-  check (purpose in ('RESET', 'CHANGE'));
+  check (purpose in ('RESET', 'CHANGE', 'OTP'));
+alter table public.password_reset_tokens add column if not exists attempts integer not null default 0;
+create unique index if not exists password_reset_tokens_active_otp_idx
+  on public.password_reset_tokens (user_id) where purpose = 'OTP' and used_at is null;
 create index if not exists password_reset_tokens_user_idx on public.password_reset_tokens (user_id, created_at desc);
 
 
@@ -465,7 +487,17 @@ select
   (t.due_at is not null and t.due_at < now()
      and t.status in ('OPEN', 'ASSIGNED', 'IN PROGRESS'))                       as is_overdue,
   (t.first_response_at is null and t.response_due_at is not null
-     and t.response_due_at < now() and t.status in ('OPEN', 'ASSIGNED'))        as is_response_late
+     and t.response_due_at < now() and t.status in ('OPEN', 'ASSIGNED'))        as is_response_late,
+  t.after_hours,
+  -- queue order: 1 = most urgent. A ticket that waited past its response target moves up one step.
+  -- Finished tickets (resolved / closed) get 9 so they sort last.
+  (case when t.status in ('OPEN', 'ASSIGNED', 'IN PROGRESS', 'ON HOLD') then
+      greatest(1,
+        (case t.priority when 'URGENT' then 1 when 'HIGH' then 2 when 'NORMAL' then 3 else 4 end)
+        - (case when t.first_response_at is null and t.response_due_at is not null
+                     and t.response_due_at < now() and t.status in ('OPEN', 'ASSIGNED')
+                then 1 else 0 end))
+    else 9 end)                                                                 as queue_rank
 from public.tickets t
 join public.users r      on r.user_id = t.requester_id
 join public.categories c on c.category_id = t.category_id
@@ -489,16 +521,16 @@ alter table public.staff_skills          enable row level security;
 alter table public.kb_articles           enable row level security;
 alter table public.kb_votes              enable row level security;
 alter table public.announcements         enable row level security;
-alter table public.security_answers      enable row level security;
 alter table public.password_history      enable row level security;
 alter table public.password_reset_tokens enable row level security;
+alter table public.office_closures      enable row level security;
 
 revoke all on public.categories, public.tickets, public.ticket_history,
               public.ticket_comments, public.notifications, public.audit_logs,
               public.system_settings, public.assets, public.staff_skills,
               public.kb_articles, public.kb_votes, public.announcements,
-              public.security_answers, public.password_history,
-              public.password_reset_tokens, public.ticket_details
+              public.password_history,
+              public.password_reset_tokens, public.office_closures, public.ticket_details
   from anon, authenticated;
 
 grant all on all tables    in schema public to service_role;

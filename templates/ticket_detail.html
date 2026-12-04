@@ -59,7 +59,7 @@
             </ul>
             {% else %}<p class="empty small">No messages yet.</p>{% endif %}
 
-            {% if can_comment %}
+            {% if can_comment and not read_only_admin %}
             <form method="POST" action="{{ url_for('tickets.add_comment', ticket_id=t.ticket_id) }}" novalidate data-form data-no-autofocus>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="chips" aria-label="Suggested replies">
@@ -108,7 +108,7 @@
             </dl>
         </section>
 
-        {% if can_accept %}
+        {% if can_accept and not read_only_admin %}
         <section class="panel">
             <h3>Take this ticket</h3>
             <form method="POST" action="{{ url_for('tickets.accept', ticket_id=t.ticket_id) }}">
@@ -118,7 +118,7 @@
         </section>
         {% endif %}
 
-        {% if role == 'ADMIN' and staff %}
+        {% if role == 'ADMIN' and staff and not read_only_admin %}
         <section class="panel">
             <h3>Assign technician</h3>
             <form method="POST" action="{{ url_for('tickets.assign', ticket_id=t.ticket_id) }}">
@@ -135,7 +135,7 @@
         </section>
         {% endif %}
 
-        {% if can_update %}
+        {% if can_update and not read_only_admin %}
         <section class="panel">
             <h3>Update ticket</h3>
             <form method="POST" action="{{ url_for('tickets.update_status', ticket_id=t.ticket_id) }}">

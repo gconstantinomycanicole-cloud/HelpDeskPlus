@@ -4,6 +4,8 @@ Everything that more than one part of the program needs lives here, so the
 route files (app.py, tickets.py, account.py, admin.py) stay short and readable.
 """
 import hashlib
+import hmac
+import uuid
 import os
 import re
 import secrets
@@ -52,8 +54,8 @@ USER_TYPES = {"STUDENT": "Student", "FACULTY": "Faculty", "STAFF": "Staff"}
 STATUS_MESSAGES = {
     STATUS_DELETED: "This account no longer exists.",
     STATUS_PENDING: (
-        "Your account is waiting for admin approval. "
-        "You can log in once it has been approved."
+        "Your email is confirmed. Your account is now waiting for an administrator to "
+        "approve or reject it. We will email you the result, then you can log in."
     ),
     STATUS_REJECTED: (
         "Your registration was not approved. "
@@ -65,21 +67,11 @@ STATUS_MESSAGES = {
     ),
 }
 
-SECURITY_QUESTIONS = {
-    "first_pet": "What was the name of your first pet?",
-    "birth_city": "In what city were you born?",
-    "elem_school": "What was the name of your elementary school?",
-    "childhood_friend": "What is the name of your childhood best friend?",
-    "mother_maiden": "What is your mother's maiden name?",
-    "favorite_teacher": "Who was your favorite teacher?",
-    "first_phone": "What was the brand of your first mobile phone?",
-    "street": "What street did you grow up on?",
-}
-
 PROFILE_COLUMNS = (
-    "user_id, full_name, first_name, middle_initial, surname, username, email, "
+    "user_id, full_name, first_name, middle_name, surname, username, email, "
     "role, status, user_type, id_number, department, year_level, "
-    "created_at, last_login_at, is_available, consent_at, deleted_at, last_seen_at"
+    "created_at, last_login_at, is_available, consent_at, deleted_at, last_seen_at, "
+    "email_confirmed_at, admin_notified_at"
 )
 
 YEAR_LEVELS = {
@@ -89,17 +81,17 @@ YEAR_LEVELS = {
 
 ID_RE = re.compile(r"^[A-Za-z0-9-]{3,20}$")
 
-DEPT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 &.,'()/\-]{1,79}$")
+DEPT_RE = re.compile(r"^(?=.{2,80}$)[^\W\d_]+(?: [^\W\d_]+)*$")
 
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._]{3,30}$")          # lenient: used when logging in
 
-NEW_USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._]{2,29}$")  # strict: new accounts
-
+NEW_USERNAME_RE = re.compile(r"(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._]{1,28}[A-Za-z0-9_]")
+GMAIL_RE = re.compile(r"[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9_.+\-]+)?@gmail\.com", re.IGNORECASE | re.ASCII)
 USERNAME_RULE = (
-    "3-30 characters. Start with a letter; use letters, numbers, "
-    "dots and underscores only."
+    "Use 3-30 letters, numbers, underscores or periods. "
+    "Periods cannot be consecutive or appear first or last."
 )
 
 SMALL_WORDS = {"of", "in", "and", "the", "for", "at", "on", "to", "a", "an", "&"}
@@ -109,8 +101,6 @@ SMALL_WORDS = {"of", "in", "and", "the", "for", "at", "on", "to", "a", "an", "&"
 NAME_RE = re.compile(r"^[^\W\d_]+\.?(?:[ '\-][^\W\d_]+\.?)*$")
 
 MAX_RECOVERY_ATTEMPTS = 5
-
-RECOVERY_WINDOW_SECONDS = 15 * 60
 
 RESET_TOKEN_MINUTES = 30        # email reset link lifetime
 
@@ -160,13 +150,27 @@ def clean_name(value):
     value = unicodedata.normalize("NFC", value).replace("\u2019", "'")
     return title_name(value)
 
-def parse_name(form, errors):
-    """Validate first name, middle initial and surname.
+def looks_random_name(value):
+    """Reject obvious repeated letters and long consonant runs."""
+    latin = "".join(
+        char for char in unicodedata.normalize("NFKD", value.casefold())
+        if not unicodedata.combining(char)
+    )
+    return any(
+        re.search(r"([a-z])\1{3,}", word)
+        or re.search(r"([a-z]{2,4})\1\1|asdf|qwert|zxcv|hjkl|qwer", word)
+        or (len(word) >= 4 and not re.search("[aeiouy]", word))
+        or (len(word) >= 10 and re.search(r"[bcdfghjklmnpqrstvwxyz]{4,}", word))
+        for word in re.findall(r"[a-z]+", latin)
+    )
+
+def parse_name(form, errors, *, new_account=False):
+    """Validate first name, middle name and surname.
     Returns (values, full_name)."""
     first = clean_name(form.get("first_name", ""))
     surname = clean_name(form.get("surname", ""))
     no_middle = form.get("no_middle") == "on"
-    mi = "" if no_middle else form.get("middle_initial", "").strip().rstrip(".").upper()
+    middle = "" if no_middle else clean_name(form.get("middle_name", ""))
 
     for key, label, val in (
         ("first_name", "first name", first),
@@ -182,25 +186,27 @@ def parse_name(form, errors):
                 "and periods are allowed between words."
             )
 
+        elif looks_random_name(val):
+            errors[key] = f"Please enter your actual {label}."
+
     if not no_middle:
-        if not mi:
-            errors["middle_initial"] = (
-                "Enter your middle initial, or tick the box below."
-            )
-        elif not (len(mi) == 1 and mi.isalpha()):
-            errors["middle_initial"] = "Use a single letter."
+        if not middle:
+            errors["middle_name"] = "Enter your middle name, or tick the box below."
+        elif (len(middle) > 40 or not NAME_RE.fullmatch(middle) or looks_random_name(middle)
+              or (new_account and len(middle.rstrip(".")) < 2)):
+            errors["middle_name"] = "Enter a valid middle name (up to 40 characters)."
 
     values = {
-        "first_name": first, "middle_initial": mi,
+        "first_name": first, "middle_name": middle,
         "surname": surname, "no_middle": no_middle,
     }
-    full_name = f"{first} {mi}. {surname}" if mi else f"{first} {surname}"
+    full_name = " ".join(part for part in (first, middle, surname) if part)
     return values, full_name
 
 def parse_affiliation(form, user_type, errors):
     """Validate the details that depend on the user type.
     Students: student number, program, year level.
-    Faculty / Staff: employee ID, college/department or office/unit.
+    Faculty / Staff: employee ID, college/department or office.
     Returns (values_for_the_form, fields_to_save)."""
     vals = {
         "student_number": form.get("student_number", "").strip().upper(),
@@ -222,8 +228,8 @@ def parse_affiliation(form, user_type, errors):
     def check_text(key, label):
         if not vals[key]:
             errors[key] = f"Please enter your {label}."
-        elif not DEPT_RE.match(vals[key]):
-            errors[key] = "Use letters, numbers and basic punctuation (2-80 characters)."
+        elif not 2 <= len(vals[key]) <= 80 or not all(word.isalpha() for word in vals[key].split()):
+            errors[key] = "Use letters and spaces only (2-80 characters)."
 
     if user_type == "STUDENT":
         check_id("student_number", "student number")
@@ -239,7 +245,7 @@ def parse_affiliation(form, user_type, errors):
         check_id("employee_id", "employee ID")
         check_text(
             "department",
-            "college or department" if user_type == "FACULTY" else "office or unit",
+            "college or department" if user_type == "FACULTY" else "office",
         )
         fields = {
             "id_number": vals["employee_id"],
@@ -249,6 +255,8 @@ def parse_affiliation(form, user_type, errors):
     return vals, fields
 
 def password_error(pw):
+    if any(char.isspace() for char in pw):
+        return "Passwords cannot contain spaces."
     ok = (
         8 <= len(pw) <= 64
         and re.search(r"[A-Z]", pw)
@@ -257,23 +265,6 @@ def password_error(pw):
         and re.search(r"[^A-Za-z0-9\s]", pw)
     )
     return "" if ok else "Password does not meet all the requirements."
-
-ANSWER_MIN = 2
-ANSWER_MAX = 60   # keep equal to maxlength on the answer fields in the forms
-
-def normalize_answer(value):
-    """One standard form for a security answer: same letter encoding (NFC),
-    no capitals, single spaces. Used both when saving and when checking."""
-    return " ".join(unicodedata.normalize("NFC", value or "").lower().split())
-
-def answer_error(value, required_message="Please provide an answer."):
-    """Server-side rule for a security answer. Returns '' when it is fine."""
-    cleaned = normalize_answer(value)
-    if len(cleaned) < ANSWER_MIN:
-        return required_message
-    if len(cleaned) > ANSWER_MAX:
-        return f"Please keep the answer to {ANSWER_MAX} characters or fewer."
-    return ""
 
 # ------------------------------------------------------------------ #
 #  Supabase helpers                                                  #
@@ -337,13 +328,13 @@ def run_parallel(*calls):
     futures = [_pool.submit(call) for call in calls]
     return [f.result() for f in futures]
 
-def load_profile(user_id):
+def load_profile(user_id, *, fresh=False):
     """The signed-in person's profile. Cached for 10 seconds so a page does not
     ask the database about the same person again and again."""
     if not user_id:
         return None
     key = f"profile:{user_id}"
-    hit = cache_get(key, 10)
+    hit = _MISS if fresh else cache_get(key, 10)
     if hit is not _MISS:
         return dict(hit) if hit else None
     try:
@@ -384,9 +375,11 @@ def status_of(profile):
 def role_label(profile):
     role = role_of(profile)
     if role == ROLE_ADMIN:
-        return "Admin"
+        if "email" not in profile:
+            return "Admin"
+        return "Main Admin" if is_main_admin(profile) else "Second Admin (view only)"
     if role == ROLE_STAFF:
-        return "IT Staff"
+        return "ICT Staff"
     return USER_TYPES.get((profile.get("user_type") or "").upper(), "Requester")
 
 def find_user(identifier):
@@ -395,7 +388,7 @@ def find_user(identifier):
     result = (
         get_admin_client().table("users")
         .select("user_id, username, email")
-        .ilike(column, identifier)
+        .ilike(column, re.sub(r"([\\%_])", r"\\\1", identifier))
         .limit(25)
         .execute()
     )
@@ -438,16 +431,6 @@ def fetch_users(limit=500):
     )
     return result.data or []
 
-def fetch_security_row(user_id):
-    result = (
-        get_admin_client().table("security_answers")
-        .select("*")
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-    )
-    return result.data[0] if result.data else None
-
 # ------------------------------------------------------------------ #
 #  Session, CSRF, cache control, access control                      #
 # ------------------------------------------------------------------ #
@@ -480,7 +463,7 @@ def login_required(view):
 
         # Re-check on every request so an admin disabling an account
         # takes effect immediately.
-        profile = load_profile(session.get("user_id"))
+        profile = load_profile(session.get("user_id"), fresh=request.method not in ("GET", "HEAD", "OPTIONS"))
         if profile is None:
             session.clear()
             flash("We couldn't verify your account. Please log in again.", "error")
@@ -493,9 +476,14 @@ def login_required(view):
 
         g.profile = profile
         session["role"] = role_of(profile)
+        if is_read_only_admin(profile) and request.method not in ("GET", "HEAD", "OPTIONS"):
+            if request.endpoint not in ("account.password", "account.read_all"):
+                abort(403)
         touch_presence(profile["user_id"])
-        if role_of(profile) in (ROLE_STAFF, ROLE_ADMIN):
+        if role_of(profile) == ROLE_STAFF or is_main_admin(profile):
             maybe_assign_waiting()
+        if is_main_admin(profile):
+            sync_email_confirmations(background=True)
         return view(*args, **kwargs)
     return wrapper
 
@@ -519,7 +507,7 @@ def safe_next(target, fallback):
 # ------------------------------------------------------------------ #
 METHOD_LABELS = {
     "email_link": "a reset link sent to your email",
-    "security_questions": "your security questions",
+    "email_otp": "a one-time code sent to your email",
     "account_settings": "the Change Password page (confirmed by email)",
 }
 
@@ -655,6 +643,78 @@ def burn_tokens(user_id):
     get_admin_client().table("password_reset_tokens") \
         .update({"used_at": datetime.now(timezone.utc).isoformat()}) \
         .eq("user_id", user_id).is_("used_at", "null").execute()
+
+RESET_CODE_MINUTES = 10
+
+def reset_code_hash(challenge, code):
+    return hmac.new(
+        current_app.secret_key.encode(), f"reset-code:{challenge}:{code}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+def create_reset_code(user_id):
+    tokens = get_admin_client().table("password_reset_tokens")
+    now = datetime.now(timezone.utc)
+    recent = tokens.select("id").eq("user_id", user_id).eq("purpose", "OTP") \
+        .gte("created_at", (now - timedelta(hours=1)).isoformat()).limit(RESET_EMAILS_PER_HOUR).execute()
+    if len(recent.data or []) >= RESET_EMAILS_PER_HOUR:
+        return None
+
+    tokens.update({"used_at": now.isoformat()}).eq("user_id", user_id) \
+        .eq("purpose", "OTP").is_("used_at", "null").execute()
+    challenge = str(uuid.uuid4())
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    tokens.insert({
+        "id": challenge,
+        "user_id": user_id,
+        "purpose": "OTP",
+        "token_hash": reset_code_hash(challenge, code),
+        "expires_at": (now + timedelta(minutes=RESET_CODE_MINUTES)).isoformat(),
+    }).execute()
+    return challenge, code
+
+def active_reset_code(tokens, challenge, now):
+    return tokens.eq("id", challenge).eq("purpose", "OTP") \
+        .is_("used_at", "null").gt("expires_at", now)
+
+def verify_reset_code(challenge, code):
+    tokens = get_admin_client().table("password_reset_tokens")
+    now = datetime.now(timezone.utc)
+    record = active_reset_code(tokens.select("token_hash, attempts"), challenge, now.isoformat()) \
+        .lt("attempts", MAX_RECOVERY_ATTEMPTS).execute().data
+    if not record:
+        return None
+
+    row = record[0]
+    reserved = active_reset_code(
+        tokens.update({"attempts": row["attempts"] + 1}), challenge, now.isoformat()
+    ).eq("attempts", row["attempts"]).eq("token_hash", row["token_hash"]).execute().data
+    if not reserved or not hmac.compare_digest(row["token_hash"], reset_code_hash(challenge, code)):
+        return None
+
+    grant = secrets.token_urlsafe(32)
+    updated = active_reset_code(tokens.update({
+        "token_hash": hash_token(grant),
+        "attempts": MAX_RECOVERY_ATTEMPTS,
+        "expires_at": (now + timedelta(minutes=RESET_CODE_MINUTES)).isoformat(),
+    }), challenge, now.isoformat()).eq("token_hash", row["token_hash"]).execute().data
+    return grant if updated else None
+
+def claim_reset_grant(challenge, grant):
+    now = now_iso()
+    tokens = get_admin_client().table("password_reset_tokens")
+    claimed = active_reset_code(tokens.update({"used_at": now}), challenge, now) \
+        .eq("token_hash", hash_token(grant)).execute().data
+    return claimed[0] if claimed else None
+
+def release_reset_grant(record):
+    # Release an unsuccessful claim only if no newer request has replaced it.
+    tokens = get_admin_client().table("password_reset_tokens")
+    newer = tokens.select("id").eq("user_id", record["user_id"]).eq("purpose", "OTP") \
+        .gt("created_at", record["created_at"]).limit(1).execute().data
+    if not newer:
+        tokens.update({"used_at": None}).eq("id", record["id"]) \
+            .eq("used_at", record["used_at"]).execute()
 
 def validate_new_password(form, errors):
     password = form.get("password", "")
@@ -1275,18 +1335,18 @@ def last_seen_text(row):
 # ---- who receives tickets ------------------------------------------ #
 def assignable_people():
     """People who may receive tickets automatically RIGHT NOW: the office is open and they are
-    online. IT staff must also be switched to on duty. Admins are only a fallback."""
+    online. ICT staff must also be switched to on duty. Admins are only a fallback."""
     empty = {"staff": [], "admins": [], "skills": {}, "loads": {}}
     if not is_open_at():
         return empty
     admin = get_admin_client()
     people = (
-        admin.table("users").select("user_id, full_name, role, is_available, last_seen_at")
+        admin.table("users").select("user_id, full_name, email, role, is_available, last_seen_at")
         .in_("role", [ROLE_STAFF, ROLE_ADMIN]).eq("status", STATUS_ACTIVE).execute()
     ).data or []
     online = [p for p in people if is_online(p)]
     staff = [p for p in online if p["role"] == ROLE_STAFF and p.get("is_available", True)]
-    admins = [p for p in online if p["role"] == ROLE_ADMIN]
+    admins = [p for p in online if is_main_admin(p)]
     ids = [p["user_id"] for p in staff + admins]
     if not ids:
         return empty
@@ -1397,6 +1457,122 @@ def is_main_admin(profile):
     return bool(sender) and email == sender and role_of(profile or {}) == ROLE_ADMIN
 
 
+# ---- email confirmation comes before admin approval ----------------- #
+def auth_confirmed_at(user_id):
+    """Ask Supabase Auth whether this person opened their confirmation link (None = not yet)."""
+    result = get_admin_client().auth.admin.get_user_by_id(user_id)
+    when = getattr(getattr(result, "user", None), "email_confirmed_at", None)
+    if not when:
+        return None
+    return when.isoformat() if hasattr(when, "isoformat") else str(when)
+
+
+def announce_registration(user_id):
+    """Tell the administrators about a registration, once, and only after the email is confirmed."""
+    admin = get_admin_client()
+    rows = (
+        admin.table("users").select("user_id, full_name, user_type, status, email_confirmed_at, admin_notified_at")
+        .eq("user_id", user_id).limit(1).execute()
+    ).data or []
+    if not rows:
+        return False
+    p = rows[0]
+    if p["status"] != STATUS_PENDING or not p.get("email_confirmed_at") or p.get("admin_notified_at"):
+        return False
+    claimed = (
+        admin.table("users").update({"admin_notified_at": now_iso()})
+        .eq("user_id", user_id).is_("admin_notified_at", "null").execute()
+    )
+    if not claimed.data:
+        return False                       # another request announced it a moment ago
+    label = USER_TYPES.get((p.get("user_type") or "").upper(), "User")
+    notify_roles([ROLE_ADMIN], "New registration waiting for approval",
+                 f"{p['full_name']} ({label}) confirmed their email and is waiting for approval.")
+    cache_drop("dash:")
+    return True
+
+
+def mark_email_confirmed(user_id, when=None):
+    """Remember that the person confirmed their email, then tell the administrators."""
+    try:
+        get_admin_client().table("users").update({"email_confirmed_at": when or now_iso()}) \
+            .eq("user_id", user_id).is_("email_confirmed_at", "null").execute()
+        drop_profile(user_id)
+        cache_drop("dash:")
+        announce_registration(user_id)
+    except Exception:
+        current_app.logger.exception("Could not record the email confirmation")
+
+
+_confirm_sync = {"at": 0.0}
+
+
+def _sync_confirmations_now(limit=8):
+    admin = get_admin_client()
+    waiting = (
+        admin.table("users").select("user_id, email_confirmed_at")
+        .eq("status", STATUS_PENDING).is_("admin_notified_at", "null")
+        .order("created_at", desc=True).limit(limit).execute()
+    ).data or []
+    for row in waiting:
+        if row.get("email_confirmed_at"):
+            announce_registration(row["user_id"])
+            continue
+        when = auth_confirmed_at(row["user_id"])
+        if when:
+            mark_email_confirmed(row["user_id"], when)
+
+
+def sync_email_confirmations(force=False, background=False):
+    """Find registrations whose email link was opened and tell the administrators about them.
+    Runs at most once a minute (every 5 seconds when forced, e.g. right after someone confirms)."""
+    if time.time() - _confirm_sync["at"] < (5 if force else 60):
+        return
+    _confirm_sync["at"] = time.time()
+    if not background:
+        try:
+            _sync_confirmations_now()
+        except Exception:
+            current_app.logger.exception("Checking email confirmations failed")
+        return
+    app = current_app._get_current_object()
+
+    def work():
+        with app.app_context():
+            try:
+                _sync_confirmations_now()
+            except Exception:
+                app.logger.exception("Checking email confirmations failed")
+    threading.Thread(target=work, daemon=True).start()
+
+
+def resend_confirmation_email(email):
+    """Someone tried to log in before confirming their email: send a fresh link (a few per hour at most).
+    Returns the message to show on the login page."""
+    if not email:
+        return "Please confirm your email first. Check your inbox for the confirmation link."
+    key = f"resend:{email.lower()}"
+    if rate_blocked(key, 3, 3600):
+        return ("Your email is not confirmed yet. A new link was sent recently. Please check your inbox "
+                "and spam folder, or try again in a little while.")
+    try:
+        options = {}
+        url = safe_app_url("email_confirmed")
+        if url:
+            options["email_redirect_to"] = url
+        get_supabase().auth.resend({"type": "signup", "email": email, "options": options})
+        rate_hit(key)
+        return (f"Your email is not confirmed yet, so we sent a new confirmation link to {mask_email(email)}. "
+                "Open it first (links expire quickly). Your request goes to an administrator only after that.")
+    except Exception:
+        current_app.logger.exception("Could not resend the confirmation email")
+        return "Please confirm your email first. We could not send a new link right now, please try again in a few minutes."
+
+
+def is_read_only_admin(profile):
+    return role_of(profile) == ROLE_ADMIN and not is_main_admin(profile)
+
+
 def erase_account(target):
     """Erase a person's details (used for 'delete my account' and for an admin deleting an account).
     Ticket records stay, without the person's name."""
@@ -1409,12 +1585,12 @@ def erase_account(target):
         "ban_duration": "876000h",
     })
     admin.table("users").update({
-        "full_name": "Deleted User", "first_name": None, "middle_initial": None, "surname": None,
+        "full_name": "Deleted User", "first_name": None, "middle_name": None, "surname": None,
         "username": f"deleted_{short}", "email": f"deleted-{short}@deleted.invalid",
         "id_number": None, "department": None, "year_level": None,
         "status": STATUS_DELETED, "deleted_at": now_iso(), "is_available": False, "last_seen_at": None,
     }).eq("user_id", uid).execute()
-    for table, col in (("security_answers", "user_id"), ("password_reset_tokens", "user_id"),
+    for table, col in (("password_reset_tokens", "user_id"),
                        ("notifications", "user_id"), ("staff_skills", "staff_id")):
         try:
             admin.table(table).delete().eq(col, uid).execute()

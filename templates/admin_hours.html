@@ -100,7 +100,7 @@
             {% for p in team %}
                 <tr>
                     <td>{{ p.name }}{% if p.main %} <small>Main administrator</small>{% endif %}</td>
-                    <td>{{ 'IT Staff' if p.role == 'STAFF' else 'Administrator' }}</td>
+                    <td>{{ 'ICT Staff' if p.role == 'STAFF' else 'Administrator' }}</td>
                     <td><span class="dot {{ 'dot-on' if p.online }}"></span>{{ p.seen }}</td>
                     <td>{{ p.duty }}</td>
                     <td>{{ p.open_tickets }}</td>

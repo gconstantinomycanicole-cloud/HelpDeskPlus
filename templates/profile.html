@@ -13,7 +13,7 @@
             {{ name_fields(values, errors) }}
             {{ field('department', 'Program / College / Office' if is_student else 'College / Department / Office',
                      value=values.department, error=errors.department, placeholder='e.g. College of Engineering',
-                     validate='dept' if needs_department else 'deptopt', fmt='phrase', maxlength=80) }}
+                     validate='dept' if needs_department else 'deptopt', fmt='affiliation', maxlength=80) }}
             {% if is_student %}
                 {{ select_field('year_level', 'Year Level', year_levels, selected=values.year_level,
                                 error=errors.year_level, rule='yearlevel', placeholder='Select year level') }}
@@ -36,7 +36,6 @@
                 {% if profile.created_at %}<dt>Member since</dt><dd>{{ profile.created_at|dday }}</dd>{% endif %}
             </dl>
             <p class="hint">Your username, email and ID can only be changed by an administrator.</p>
-            {% if role == 'ADMIN' %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin.hours') }}" style="margin-top:12px">Office hours and team status</a>{% endif %}
         </section>
         <section class="panel">
             <h3>Password</h3>

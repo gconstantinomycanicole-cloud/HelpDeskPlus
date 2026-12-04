@@ -1,9 +1,16 @@
 /* HelpDesk+ client-side behaviour: validation, auto-formatting, inline errors,
    password guide, Show/Hide, Enter-to-next-field, Clear button, focus. */
 (() => {
+  document.querySelectorAll('[data-view-only] form[method="post" i]').forEach((form) => {
+    for (const control of form.elements) control.disabled = true;
+    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((button) => {
+      button.hidden = true;
+    });
+  });
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   const USERNAME = /^[A-Za-z0-9._]{3,30}$/;               // lenient: login
-  const NEW_USERNAME = /^[A-Za-z][A-Za-z0-9._]{2,29}$/;   // strict: new accounts
+  const NEW_USERNAME = /^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._]{1,28}[A-Za-z0-9_]$/;
+  const GMAIL = /^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9_.+-]+)?@gmail\.com$/i;
   const SMALL_WORDS = new Set(['of', 'in', 'and', 'the', 'for', 'at', 'on', 'to', 'a', 'an', '&']);
   const NAME_WORDS = /^[\p{L}\p{M}]+\.?(?:[ '-][\p{L}\p{M}]+\.?)*$/u;
 
@@ -36,15 +43,12 @@
         .replace(/\s{2,}/g, ' ')
         .replace(/^[\s.'-]+/, '')
     ),
-    initial: (v) => v.replace(/[^\p{L}]/gu, '').slice(0, 1).toUpperCase(),
-    // keeps the capitals you type, but always starts with a capital letter
     username: (v) => {
-      const t = v.replace(/[^A-Za-z0-9._]/g, '').replace(/^[^A-Za-z]+/, '');
-      return t.charAt(0).toUpperCase() + t.slice(1);
+      const clean = v.replace(/[^A-Za-z0-9._]/g, '');
+      return clean.charAt(0).toUpperCase() + clean.slice(1);
     },
-    // security answers: each word starts with a capital (matching ignores case anyway)
-    answer: (v) => v.replace(/\s{2,}/g, ' ').replace(/^\s+/, '')
-      .replace(/(^|[\s\-/(])(\p{Ll})/gu, (m, a, b) => a + b.toUpperCase()),
+    affiliation: (v) => titlePhrase(v.normalize('NFC').replace(/[^\p{L} ]/gu, '')),
+    password: (v) => v.replace(/\s/gu, ''),
     phrase: (v) => titlePhrase(
       v.replace(/[^A-Za-z0-9 &.,'()/-]/g, '').replace(/\s{2,}/g, ' ').replace(/^[^A-Za-z0-9]+/, '')
     ),
@@ -63,9 +67,18 @@
     phone: (v) => v.replace(/[^\d+\s-]/g, '').slice(0, 20),
   };
 
-  document.querySelectorAll('[data-format]').forEach((el) => {
-    const fmt = formats[el.dataset.format];
+  document.querySelectorAll('[data-format], input[autocomplete="new-password"], input[data-validate="newpassword"], input[data-validate="confirm"]').forEach((el) => {
+    const fmt = formats[el.dataset.format || 'password'];
     if (!fmt) return;
+    const allowed = {
+      affiliation: /^[\p{L}\p{M} ]+$/u,
+      username: /^[A-Za-z0-9._]+$/,
+      password: /^\S+$/u,
+    }[el.dataset.format || 'password'];
+    el.addEventListener('beforeinput', (event) => {
+      if (allowed && !event.isComposing && event.inputType === 'insertText'
+          && event.data && !allowed.test(event.data)) event.preventDefault();
+    });
     el.addEventListener('input', () => {
       const before = el.value;
       const after = fmt(before);
@@ -83,7 +96,7 @@
 
   /* ---------- Password guide ---------- */
   const PW_RULES = {
-    length: (v) => v.length >= 8 && v.length <= 64,
+    length: (v) => v.length >= 8 && v.length <= 64 && !/\s/u.test(v),
     upper: (v) => /[A-Z]/.test(v),
     lower: (v) => /[a-z]/.test(v),
     number: (v) => /[0-9]/.test(v),
@@ -112,9 +125,18 @@
     return (l ? l.textContent : 'this field').trim().toLowerCase();
   };
 
+  const randomName = (value) => {
+    const words = value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[a-z]+/g) || [];
+    return words.some((word) =>
+      /([a-z])\1{3,}|([a-z]{2,4})\2\2|asdf|qwert|zxcv|hjkl|qwer/.test(word)
+      || (word.length >= 4 && !/[aeiouy]/.test(word))
+      || (word.length >= 10 && /[bcdfghjklmnpqrstvwxyz]{4,}/.test(word))
+    );
+  };
   const nameRule = (what) => (v) => {
     v = v.trim();
     if (!v) return `Please enter your ${what}.`;
+    if (randomName(v)) return 'Please enter your actual name.';
     if (v.length < 2) return 'Enter at least 2 letters.';
     if (v.length > 40 || !NAME_WORDS.test(v)) {
       return 'Use letters only. Single spaces, hyphens, apostrophes and periods are allowed between words.';
@@ -132,11 +154,10 @@
     },
     firstname: nameRule('first name'),
     surname: nameRule('surname'),
-    mi: (v, el) => {
-      if (el.disabled) return '';
+    middlename: (v) => {
       v = v.trim();
-      if (!v) return 'Enter your middle initial, or tick the box below.';
-      return /^\p{L}$/u.test(v) ? '' : 'Use a single letter.';
+      if (!v) return 'Enter your middle name, or tick the box below.';
+      return v.length <= 40 && NAME_WORDS.test(v) && !randomName(v) ? '' : 'Enter a valid middle name (up to 40 characters).';
     },
     usertype: (v) => (v ? '' : 'Select what type of user you are.'),
     idnumber: (v, el) => {
@@ -147,7 +168,7 @@
     dept: (v, el) => {
       v = v.trim().replace(/\s+/g, ' ');
       if (!v) return `Please enter your ${labelOf(el)}.`;
-      return /^[A-Za-z0-9][A-Za-z0-9 &.,'()\/-]{1,79}$/.test(v) ? '' : 'Use letters, numbers and basic punctuation (2-80 characters).';
+      return v.length >= 2 && v.length <= 80 && /^\p{L}+(?: \p{L}+)*$/u.test(v) ? '' : 'Use letters and spaces only (2-80 characters).';
     },
     yearlevel: (v) => (v ? '' : 'Select your year level.'),
     tag: (v) => (/^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/.test(v.trim()) ? '' : 'Use 2-40 characters: letters, numbers and - . _ only.'),
@@ -165,7 +186,7 @@
     },
     hours: (v) => (/^\d+$/.test(v.trim()) && +v >= 1 && +v <= 720 ? '' : 'Enter whole hours from 1 to 720.'),
     idopt: (v) => (!v.trim() || /^[A-Za-z0-9-]{3,20}$/.test(v.trim()) ? '' : '3-20 characters: letters, numbers and hyphens only.'),
-    deptopt: (v) => (!v.trim() || /^[A-Za-z0-9][A-Za-z0-9 &.,'()\/-]{1,79}$/.test(v.trim().replace(/\s+/g, ' ')) ? '' : 'Use letters, numbers and basic punctuation (2-80 characters).'),
+    deptopt: (v, el) => v.trim() ? rules.dept(v, el) : '',
     phone: (v) => {
       const t = v.replace(/[\s()-]/g, '');
       if (!t) return '';
@@ -174,13 +195,15 @@
     username: (v) => {
       v = v.trim();
       if (!v) return 'Please choose a username.';
-      return NEW_USERNAME.test(v) ? '' : '3-30 characters. Start with a letter; use letters, numbers, dots and underscores only.';
+      return NEW_USERNAME.test(v) ? '' : 'Use 3-30 letters, numbers, underscores or periods. Periods cannot be consecutive or appear first or last.';
     },
     email: (v) => {
       v = v.trim();
       if (!v) return 'Please enter your email address.';
-      return EMAIL.test(v) ? '' : 'Enter a valid email, e.g. name@example.com.';
+      return EMAIL.test(v) ? '' : 'Enter a valid email address.';
     },
+    gmail: (v) => GMAIL.test(v.trim()) ? '' : 'Enter a valid Gmail address, e.g. name@gmail.com.',
+    otp: (v) => /^[0-9]{6}$/.test(v.trim()) ? '' : 'Enter the six-digit code.',
     newpassword: (v) => {
       if (!v) return 'Please enter a password.';
       return passwordOk(v) ? '' : 'Password does not meet all the requirements.';
@@ -190,8 +213,7 @@
       if (!v) return 'Please confirm your password.';
       return other && v === other.value ? '' : 'Passwords do not match.';
     },
-    answer: (v) => (v.trim().length >= 2 ? '' : 'Please provide an answer.'),
-    select: (v) => (v ? '' : 'Select a security question.'),
+    select: (v) => (v ? '' : 'Select an option.'),
   };
 
   const setError = (el, msg) => {
@@ -232,8 +254,8 @@
     if (dept) {
       const staff = type === 'STAFF';
       const label = form.querySelector('label[for="department"]');
-      if (label) label.textContent = staff ? 'Office / Unit' : 'College / Department';
-      dept.placeholder = staff ? "e.g. Registrar's Office" : 'e.g. College of Education';
+      if (label) label.textContent = staff ? 'Office' : 'College / Department';
+      dept.placeholder = staff ? 'e.g. Office of the Registrar' : 'e.g. College of Education';
     }
   }
 
@@ -245,7 +267,9 @@
     fields.forEach((el) => {
       el.addEventListener('blur', () => { if (el.value !== '' || el.closest('.has-error')) validate(el); });
       el.addEventListener('input', () => {
-        if (el.closest('.has-error')) validate(el);
+        if (el.closest('.has-error') || (el.dataset.format === 'name' && randomName(el.value))) {
+          validate(el);
+        }
         if (el.dataset.validate === 'newpassword') {
           const match = form.querySelector('[data-validate=confirm]');
           if (match && match.value) validate(match);
@@ -260,10 +284,10 @@
 
     /* "No middle name" checkbox */
     const syncNoMiddle = (box) => {
-      const mi = document.getElementById(box.dataset.noMiddle);
-      if (!mi) return;
-      mi.disabled = box.checked;
-      if (box.checked) { mi.value = ''; setError(mi, ''); }
+      const middle = document.getElementById(box.dataset.noMiddle);
+      if (!middle) return;
+      middle.disabled = box.checked;
+      if (box.checked) { middle.value = ''; setError(middle, ''); }
     };
     form.querySelectorAll('input[data-no-middle]').forEach((box) => {
       syncNoMiddle(box);
@@ -309,7 +333,6 @@
         form.querySelectorAll('[data-rules-for] li').forEach((li) => li.classList.remove('met', 'bad'));
         form.querySelectorAll('.alert').forEach((a) => a.remove());
         form.querySelectorAll('.toggle-pw').forEach(resetToggle);
-        syncQuestions(form);
         const first = focusables(form)[0];
         if (first) first.focus();
       });
@@ -327,7 +350,6 @@
       if (input && input.value) updateRules(input, false);
     });
 
-    syncQuestions(form);
   });
 
   window.addEventListener('pageshow', () => {
@@ -352,21 +374,6 @@
       btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
       input.focus();
     });
-  });
-
-  /* ---------- Security questions: one choice per question ---------- */
-  function syncQuestions(scope) {
-    const selects = [...scope.querySelectorAll('select[data-sq]')];
-    if (!selects.length) return;
-    const chosen = selects.map((s) => s.value).filter(Boolean);
-    selects.forEach((s) => {
-      [...s.options].forEach((o) => {
-        o.disabled = !!o.value && o.value !== s.value && chosen.includes(o.value);
-      });
-    });
-  }
-  document.querySelectorAll('select[data-sq]').forEach((s) => {
-    s.addEventListener('change', () => syncQuestions(s.closest('form')));
   });
 
   /* ---------- Styled confirmation dialog (logout, delete, ...) ---------- */
