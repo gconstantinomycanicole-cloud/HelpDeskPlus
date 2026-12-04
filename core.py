@@ -432,17 +432,19 @@ def fetch_users(limit=500):
 # ------------------------------------------------------------------ #
 #  Session, CSRF, cache control, access control                      #
 # ------------------------------------------------------------------ #
-def start_session(user, sb_session, profile):
+def start_session(user, sb_session, profile, *, remember=False):
     session.clear()
-    session.permanent = False
+    remember = remember and role_of(profile) != ROLE_ADMIN
+    lifetime = timedelta(days=30) if remember else timedelta(hours=8)
+    session.permanent = remember
     session["session_version"] = profile.get("session_version")
-    session["expires_at"] = time.time() + 8 * 3600
+    session["expires_at"] = time.time() + lifetime.total_seconds()
     sid = str(uuid.uuid4())
     get_admin_client().table("login_sessions").delete().lt("expires_at", now_iso()).execute()
     get_admin_client().table("login_sessions").insert({
         "id": sid, "user_id": user.id,
-        "expires_at": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat(),
-        "closing_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+        "expires_at": (datetime.now(timezone.utc) + lifetime).isoformat(),
+        "closing_at": None if remember else (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
     }).execute()
     session["tab_id"] = sid
     session["new_tab_session"] = True

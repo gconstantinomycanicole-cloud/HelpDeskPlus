@@ -21,6 +21,8 @@
         })();
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/responsive.css') }}">
+    <script src="{{ url_for('static', filename='js/interface.js') }}" defer></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
     {% block body %}{% endblock %}

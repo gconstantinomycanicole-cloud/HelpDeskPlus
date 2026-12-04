@@ -17,6 +17,9 @@
              placeholder='Enter your password', autocomplete='current-password',
              validate='required', password=true) }}
 
+    <label class="check remember-choice" hidden data-remember-url="{{ url_for('remember_option') }}">
+        <input type="checkbox" name="remember" disabled> Remember me for 30 days
+    </label>
     <p class="row-end"><a href="{{ url_for('forgot_password') }}">Forgot password?</a></p>
 
     <div class="btn-row">

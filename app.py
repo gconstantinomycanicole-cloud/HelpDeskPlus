@@ -121,6 +121,8 @@ def inject_globals():
 @app.before_request
 def security_before():
     g.csp_nonce = secrets.token_urlsafe(16)
+    if request.routing_exception is not None:
+        return
     if session.get("access_token") and time.time() >= session.get("expires_at", 0):
         session.clear()
     if session.get("access_token") and request.endpoint != "static":
@@ -136,9 +138,6 @@ def security_before():
             session.clear()
             if request.endpoint not in ("login", "home"):
                 return redirect(url_for("login"))
-    if session.get("choose_duration") and request.endpoint not in (
-            "login_duration", "session_page", "logout", "static"):
-        return redirect(url_for("login_duration"))
     if request.method == "POST":
         sent = request.form.get("csrf_token", "")
         expected = session.get("_csrf", "")
@@ -212,10 +211,10 @@ def forbidden(_):
 
 @app.errorhandler(404)
 def not_found(_):
-    return render_template(
-        "error.html", code=404, title="Page not found",
-        message="The page you are looking for does not exist.",
-    ), 404
+    return ('<!doctype html><html lang="en"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Page not found</title><main><h1>Page not found</h1>'
+            '<p>Check the address and type it again.</p></main></html>'), 404
 
 
 @app.errorhandler(Exception)
@@ -493,7 +492,7 @@ def login():
                             )
                         else:
                             rate_reset(rl_key)
-                            start_session(result.user, result.session, profile)
+                            start_session(result.user, result.session, profile, remember=request.form.get("remember") == "on")
                             try:
                                 get_admin_client().table("users") \
                                     .update({"last_login_at": now_iso()}) \
@@ -505,9 +504,6 @@ def login():
                                 f"{profile.get('full_name') or profile.get('username')}!",
                                 "success",
                             )
-                            if role_of(profile) != ROLE_ADMIN:
-                                session["choose_duration"] = True
-                                return redirect(url_for("login_duration"))
                             return redirect(url_for("dashboard"))
             except Exception as exc:
                 app.logger.exception("Login failed")
@@ -523,22 +519,19 @@ def login():
 # ------------------------------------------------------------------ #
 #  Forgot password: one-time email code          #
 # ------------------------------------------------------------------ #
-@app.route("/login/device", methods=["GET", "POST"])
-@login_required
-def login_duration():
-    if role_of(g.profile) == ROLE_ADMIN or not session.get("choose_duration"):
-        return redirect(url_for("dashboard"))
-    if request.method == "POST":
-        session.pop("choose_duration", None)
-        if request.form.get("remember") == "on":
-            get_admin_client().table("login_sessions").update({
-                "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(),
-                "closing_at": None, "page_id": None,
-            }).eq("id", session["tab_id"]).execute()
-            session.permanent = True
-            session["expires_at"] = time.time() + 30 * 86400
-        return redirect(url_for("dashboard"))
-    return render_template("login_device.html")
+@app.post("/login/remember-option")
+def remember_option():
+    identifier = request.form.get("identifier", "").strip()
+    if not (USERNAME_RE.fullmatch(identifier) or (len(identifier) <= 254 and EMAIL_RE.fullmatch(identifier))):
+        return jsonify(available=False)
+    key = f"device-option:{request.remote_addr}"
+    if rate_blocked(key, 90, 60):
+        return jsonify(available=False), 429
+    rate_hit(key)
+    column = "email" if "@" in identifier else "username"
+    value = identifier.lower() if column == "email" else identifier
+    result = get_admin_client().table("users").select("role").eq(column, value).limit(1).execute()
+    return jsonify(available=not result.data or role_of(result.data[0]) != ROLE_ADMIN)
 
 def get_reset(*stages):
     state = session.get("reset")
@@ -616,7 +609,9 @@ def forgot_verify():
                 return send_recovery_code(state["email"])
             errors["form"] = "Too many requests. Please wait a few minutes."
         else:
-            code = request.form.get("code", "").strip()
+            digits = request.form.getlist("code_digit")
+            code = ("".join(digits) if len(digits) == 6 and all(len(d) == 1 for d in digits)
+                    else request.form.get("code", "").strip())
             if not re.fullmatch(r"[0-9]{6}", code):
                 errors["code"] = "Enter the six-digit code."
             else:

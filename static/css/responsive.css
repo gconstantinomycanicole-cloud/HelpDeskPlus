@@ -1,0 +1,61 @@
+/* Shared layout for public pages, account forms and the authenticated shell. */
+.content, .page, .panel, .form-panel, .auth-card, .form-panel-wide, .form-grid > *,
+.name-grid > *, .detail-grid > *, .panels > *, .settings-grid > * { min-width: 0; }
+img, video, canvas { max-width: 100%; }
+.table-wrap { max-width: 100%; }
+.page { width: 100%; }
+.page-head, .toolbar, .filters, .user-chip { flex-wrap: wrap; }
+.otp-digits { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: clamp(4px, 1.4vw, 10px); max-width: 24rem; margin-top: 6px; }
+.otp-digits input { width: 100%; min-width: 0; height: 3rem; padding: 0; text-align: center; font-size: 1.25rem; font-weight: 600; }
+.remember-choice { margin: 0 0 1rem; }
+[hidden] { display: none !important; }
+.nav-icon { flex: 0 0 22px; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.side-nav a { justify-content: flex-start; gap: 14px; }
+.side-nav .tool-name { display: inline; padding: 0; color: inherit; opacity: 1; white-space: nowrap; }
+.nav-trigger, .drawer-close, .drawer-shade { display: none; }
+@media screen and (min-width: 981px) and (hover:hover) and (pointer:fine) {
+  .app-shell { grid-template-columns: 68px minmax(0,1fr); }
+  .sidebar { position: sticky; z-index: 35; width: 68px; padding: 16px 10px; gap: 16px; overflow-x: hidden; transition: width .18s ease, box-shadow .18s ease; }
+  .sidebar:hover, .sidebar:focus-within { width: 250px; box-shadow: var(--shadow); }
+  .sidebar .brand { white-space: nowrap; margin-left: 3px; }
+  .sidebar .brand img { flex-shrink: 0; }
+  .sidebar .tool-name, .sidebar .brand > div, .sidebar .side-foot { opacity: 0; transition: opacity .16s ease; }
+  .sidebar:is(:hover,:focus-within) :is(.tool-name,.brand > div,.side-foot) { opacity: 1; }
+  .sidebar .nav-title { display: none; }
+}
+@media screen and (max-width: 980px), screen and (hover:none) and (pointer:coarse), screen and (max-device-width: 600px) {
+  html { zoom: 1; }
+  .app-shell { display: block; min-height: 100dvh; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: min(19rem, 86vw); height: 100dvh; z-index: 60; padding: 16px; flex-flow: column nowrap; align-items: stretch; gap: 16px; overflow-y: auto; visibility: hidden; transform: translateX(-101%); transition: transform .18s ease, visibility .18s; }
+  .sidebar .brand { padding-right: 36px; }
+  .side-nav { display: grid; order: 0; overflow: visible; width: 100%; }
+  .side-nav a { min-height: 42px; padding: 8px 10px; }
+  .side-nav .tool-name { padding: 0; }
+  .sidebar .nav-title { display: block; }
+  .nav-trigger, .drawer-close { display: inline-grid; place-items: center; flex: none; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--surface); cursor: pointer; font-size: 22px; }
+  .drawer-close { position: absolute; top: 12px; right: 10px; }
+  .drawer-open .sidebar { visibility: visible; transform: translateX(0); }
+  .drawer-open .drawer-shade { display: block; position: fixed; inset: 0; z-index: 59; background: rgb(8 17 36 / .42); border: 0; }
+  body:has(.drawer-open) { overflow: hidden; }
+  .topbar { display: grid; grid-template-columns: auto minmax(0,1fr); padding: 10px 14px; gap: 8px; }
+  .topbar h1 { margin: 0; overflow-wrap: anywhere; }
+  .topbar .user-chip { grid-column: 1/-1; justify-content: flex-end; gap: 8px; }
+  .user-chip .user-meta { display: block; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+  .user-chip .avatar { display: none; }
+  .form-panel, .auth-shell, .brand-panel, .page, .panel { max-width: 100%; }
+  .brand-panel > .brand { padding-right: 46px; }
+  .brand-panel { overflow: clip; }
+  .auth-body .theme-toggle { position: absolute; }
+  .page, .auth-card { overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 640px), screen and (max-device-width: 600px) {
+  .auth-shell { grid-template-columns: minmax(0,1fr); }
+  .site-nav { display: grid; grid-template-columns: 1fr; }
+  .site-nav .nav-actions { display: grid; grid-template-columns: auto minmax(0,1fr) minmax(0,1.4fr); align-items: center; }
+  .page-head, .btn-row, .actions { flex-wrap: wrap; }
+  .page-head .actions, .filters > *, .toolbar > * { max-width: 100%; }
+  .stats, .admin-grid { grid-template-columns: repeat(auto-fit,minmax(min(9rem,100%),1fr)); }
+  .hero { overflow: hidden; }
+}
+@media print { .nav-trigger, .drawer-shade, .drawer-close { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { .sidebar, .sidebar .tool-name { transition: none; } }
