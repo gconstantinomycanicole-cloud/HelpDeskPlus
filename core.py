@@ -24,6 +24,7 @@ from werkzeug.exceptions import HTTPException
 from supabase import create_client
 from werkzeug.security import generate_password_hash, check_password_hash
 
+from affiliations import affiliation_options, selected_affiliation
 import mailer
 
 try:                                   # Python 3.9+. On Windows also: pip install tzdata
@@ -201,6 +202,10 @@ def parse_name(form, errors, *, new_account=False):
     full_name = " ".join(part for part in (first, middle, surname) if part)
     return values, full_name
 
+def valid_employee_id(value):
+    return bool(3 <= len(value) <= 20 and re.fullmatch(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+){0,2}", value)
+                and re.search(r"[0-9]", value))
+
 def parse_affiliation(form, user_type, errors):
     """Validate the details that depend on the user type.
     Students: student number, program, year level.
@@ -218,24 +223,16 @@ def parse_affiliation(form, user_type, errors):
     def check_id(key, label):
         if not vals[key]:
             errors[key] = f"Please enter your {label}."
-        elif key == "employee_id" and (vals[key].startswith("-") or vals[key].endswith("-")):
-            errors[key] = "An employee ID must start and end with a letter or number."
+        elif key == "employee_id" and not valid_employee_id(vals[key]):
+            errors[key] = "Use at most two internal hyphens, separated by letters or numbers."
         elif not ID_RE.match(vals[key]):
             errors[key] = "3-20 characters: letters, numbers and hyphens only."
         elif not re.search(r"[0-9]", vals[key]):
             errors[key] = "Your ID must include at least one number, e.g. 2024-00123."
 
-    def check_text(key, label):
-        if form.get(key, "")[:1].isspace():
-            errors[key] = f"Start your {label} without a space."
-        elif not vals[key]:
-            errors[key] = f"Please enter your {label}."
-        elif not 2 <= len(vals[key]) <= 80 or not all(word.isalpha() for word in vals[key].split()):
-            errors[key] = "Use letters and spaces only (2-80 characters)."
-
     if user_type == "STUDENT":
         check_id("student_number", "student number")
-        check_text("program", "program or course")
+        vals["program"] = selected_affiliation(form, user_type, "program", errors)
         if vals["year_level"] not in YEAR_LEVELS:
             errors["year_level"] = "Select your year level."
         fields = {
@@ -245,10 +242,7 @@ def parse_affiliation(form, user_type, errors):
         }
     elif user_type in ("FACULTY", "STAFF"):
         check_id("employee_id", "employee ID")
-        check_text(
-            "department",
-            "college or department" if user_type == "FACULTY" else "office",
-        )
+        vals["department"] = selected_affiliation(form, user_type, "faculty_choice" if user_type == "FACULTY" else "office_choice", errors)
         fields = {
             "id_number": vals["employee_id"],
             "department": vals["department"],
@@ -448,6 +442,10 @@ def start_session(user, sb_session, profile, *, remember=False):
         "expires_at": (datetime.now(timezone.utc) + lifetime).isoformat(),
         "closing_at": None if remember else (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
     }).execute()
+    if role_of(profile) in (ROLE_STAFF, ROLE_ADMIN) and not is_online(profile):
+        get_admin_client().rpc("team_duty", {"p_user":user.id, "p_action":"online"}).execute()
+        touch_presence(user.id)
+        drop_profile(user.id)
     session["tab_id"] = sid
     session["new_tab_session"] = True
     session.update(

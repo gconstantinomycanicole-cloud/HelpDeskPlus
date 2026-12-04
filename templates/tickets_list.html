@@ -3,6 +3,8 @@
 {% block title %}{{ heading }}{% endblock %}
 {% block page_title %}{{ heading }}{% endblock %}
 {% block page %}
+{% set admin_queue = nav_user.role == 'ADMIN' and scope == 'queue' %}
+<div class="{{ 'manage-split' if admin_queue }}"><div class="list-pane">
 <div class="page-head">
     <div class="greeting" style="margin:0"><h2>{{ heading }}</h2><p>{{ subtitle }}</p></div>
     {% if scope == 'mine' %}<a class="btn btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>
@@ -79,4 +81,5 @@
 </div>
 <p class="result-count">{{ total }} ticket{{ '' if total == 1 else 's' }}</p>
 {{ pager(endpoint, page, pages, base_args) }}
+</div>{% if admin_queue %}<aside id="ticket-categories">{% with rows=categories, errors=category_errors or {}, values=category_values or {} %}{% include "_ticket_categories.html" %}{% endwith %}</aside>{% endif %}</div>
 {% endblock %}

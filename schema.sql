@@ -655,3 +655,15 @@ begin
 end; $$;
 drop trigger if exists check_staff_assignment on public.tickets;
 create trigger check_staff_assignment before insert or update of assigned_staff_id,status on public.tickets for each row execute function public.check_staff_assignment();
+
+create or replace function public.validate_employee_id() returns trigger
+language plpgsql security invoker set search_path='' as $$
+begin
+  if tg_op='UPDATE' and new.id_number is not distinct from old.id_number and new.user_type is not distinct from old.user_type and new.role is not distinct from old.role then return new; end if;
+  if new.id_number is not null and (new.user_type in ('FACULTY','STAFF','ICT_STAFF') or new.role='STAFF')
+    and (length(new.id_number) not between 3 and 20 or new.id_number !~ '[0-9]' or new.id_number !~ '^[A-Za-z0-9]+(-[A-Za-z0-9]+){0,2}$')
+  then raise exception 'Invalid employee ID' using errcode='23514'; end if;
+  return new;
+end; $$;
+drop trigger if exists validate_employee_id on public.users;
+create trigger validate_employee_id before insert or update of id_number,user_type,role on public.users for each row execute function public.validate_employee_id();

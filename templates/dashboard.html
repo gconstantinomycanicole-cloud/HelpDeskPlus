@@ -73,6 +73,7 @@
 {# ================= ICT STAFF ================= #}
 {% elif nav_user.role == 'STAFF' %}
     <section class="stats" aria-label="My work">
+        {% include "_duty.html" %}
         <div class="stat"><a href="{{ url_for('tickets.assigned') }}"><div class="num">{{ counts.assigned }}</div><div class="lbl">Assigned to me</div></a></div>
         <div class="stat"><div class="num">{{ counts.progress }}</div><div class="lbl">In progress</div></div>
         <div class="stat {{ 'attention' if counts.unassigned }}"><a href="{{ url_for('tickets.queue') }}"><div class="num">{{ counts.unassigned }}</div><div class="lbl">Waiting in the queue</div></a></div>
@@ -91,7 +92,7 @@
 {# ================= ADMIN ================= #}
 {% else %}
     <section class="stats" aria-label="System summary">
-        <div class="stat {{ 'attention' if stats.pending }}"><a href="{{ url_for('admin.users', status='PENDING') }}"><div class="num">{{ stats.pending }}</div><div class="lbl">Accounts to approve</div></a></div>
+        {% include "_duty.html" %}
         <div class="stat"><a href="{{ url_for('tickets.queue', status='ACTIVE') }}"><div class="num">{{ stats.open }}</div><div class="lbl">Active tickets</div></a></div>
         <div class="stat {{ 'attention' if stats.unassigned }}"><a href="{{ url_for('tickets.queue', assign='unassigned') }}"><div class="num">{{ stats.unassigned }}</div><div class="lbl">Not yet assigned</div></a></div>
         <div class="stat {{ 'attention' if stats.overdue }}"><a href="{{ url_for('tickets.queue', overdue='1') }}"><div class="num">{{ stats.overdue }}</div><div class="lbl">Overdue</div></a></div>
@@ -116,6 +117,11 @@
     {{ hotspot_panel(hotspots) }}
 
     <div class="panels" style="margin-bottom:16px">
+    <section class="panel">
+        <div class="panel-head"><h3>Latest tickets</h3>
+            <a class="btn btn-sm btn-ghost" href="{{ url_for('tickets.queue') }}">All tickets</a></div>
+        {{ ticket_table(recent, true) }}
+    </section>
         <section class="panel">
             <div class="panel-head"><h3>Waiting for approval</h3>
                 <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.users', status='PENDING') }}">View all</a></div>
@@ -128,7 +134,7 @@
                         <tr>
                             <td><strong>{{ u.full_name }}</strong><small>{{ u.department or u.email }}</small></td>
                             <td>{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
-                            <td class="actions">{{ row_actions(u, url_for('dashboard'), session.user_id) }}</td>
+                            <td class="actions">{% if not read_only_admin %}{{ row_actions(u, url_for('dashboard'), session.user_id) }}{% else %}<a href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">View</a>{% endif %}</td>
                         </tr>
                     {% endfor %}
                     </tbody>
@@ -142,16 +148,9 @@
                 <a href="{{ url_for('admin.users', status='UNVERIFIED') }}">View</a></p>
             {% endif %}
         </section>
-        <section class="panel">
-            <h3>New tickets, last 14 days</h3>
-            {{ bars(trend, (trend|map(attribute=1)|max) or 1) }}
-        </section>
+
     </div>
 
-    <section class="panel">
-        <div class="panel-head"><h3>Latest tickets</h3>
-            <a class="btn btn-sm btn-ghost" href="{{ url_for('tickets.queue') }}">All tickets</a></div>
-        {{ ticket_table(recent, true) }}
-    </section>
+
 {% endif %}
 {% endblock %}

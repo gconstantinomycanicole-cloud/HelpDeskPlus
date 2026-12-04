@@ -1,0 +1,17 @@
+{% macro affiliation(key, kind, label, value, error='', optional=false) %}
+{% set options = affiliation_options(kind) %}
+{% set selected = request.form.get(key, value or '') %}
+{% set custom = selected == '__other__' or (selected and selected not in options) %}
+<div class="field affiliation-picker">
+    <label for="{{ key }}">{{ label }}</label>
+    <select name="{{ key }}" id="{{ key }}" {% if not optional %}required{% endif %}>
+        <option value="">Select {{ label|lower }}</option>
+        {% for option in options %}<option {{ 'selected' if selected == option }}>{{ option }}</option>{% endfor %}
+        {% if kind != 'FACULTY' or custom %}<option value="__other__" {{ 'selected' if custom }}>Other, please specify</option>{% endif %}
+    </select>
+    <label class="custom-affiliation" {{ 'hidden' if not custom }}>Please specify
+        <input name="{{ key }}_other" maxlength="80" data-affiliation-other value="{{ request.form.get(key ~ '_other', value if custom else '') }}">
+    </label>
+    <p class="error-text" role="alert">{{ error }}</p>
+</div>
+{% endmacro %}

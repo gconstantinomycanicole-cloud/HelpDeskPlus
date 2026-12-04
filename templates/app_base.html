@@ -16,6 +16,25 @@
 
         <nav class="side-nav" aria-label="Main">
             <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg><span class="tool-name">Dashboard</span></a>
+{% if role == 'ADMIN' %}
+<a href="{{ url_for('tickets.queue') }}" class="{{ 'active' if ep == 'tickets.queue' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h3 M9 6h12 M3 12h3 M9 12h12 M3 18h3 M9 18h12"/></svg><span class="tool-name">Tickets</span></a>
+            <details class="nav-group">
+            <summary><span class="nav-icon" aria-hidden="true">⚙</span><span class="tool-name">Administration</span></summary>
+            <a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep in ('admin.users', 'admin.user_edit') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a3 3 0 1 0-6 0 3 3 0 0 0 6 0 M2 20v-2a7 7 0 0 1 14 0v2 M16 5a3 3 0 0 1 0 6 M18 14q4 1 4 6"/></svg><span class="tool-name">Manage Users</span></a>
+
+            <a href="{{ url_for('admin.settings') }}" class="{{ 'active' if ep == 'admin.settings' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h6 M13 6h8 M3 12h12 M19 12h2 M3 18h2 M9 18h12 M9 3v6 M15 9v6 M7 15v6"/></svg><span class="tool-name">System Settings</span></a>
+            <a href="{{ url_for('assets.index') }}" class="{{ 'active' if ep and ep.startswith('assets.') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4 M7 21h10"/></svg><span class="tool-name">Equipment</span></a>
+<a href="{{ url_for('admin.hours') }}" class="{{ 'active' if ep == 'admin.hours' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span class="tool-name">Office hours and team</span></a>
+<a href="{{ url_for('admin.announcements') }}" class="{{ 'active' if ep == 'admin.announcements' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h5l12-5v16L8 15H3z M7 15l2 6"/></svg><span class="tool-name">Announcements</span></a>
+            </details>
+            <details class="nav-group">
+            <summary><span class="nav-icon" aria-hidden="true">▥</span><span class="tool-name">Reports and logs</span></summary>
+            <a href="{{ url_for('admin.reports') }}" class="{{ 'active' if ep == 'admin.reports' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18 M7 17v-4 M12 17V8 M17 17V5"/></svg><span class="tool-name">Reports</span></a>
+            <a href="{{ url_for('admin.health') }}" class="{{ 'active' if ep == 'admin.health' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg><span class="tool-name">System Health</span></a>
+            <a href="{{ url_for('admin.audit_log') }}" class="{{ 'active' if ep == 'admin.audit_log' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h5"/></svg><span class="tool-name">Activity Log</span></a>
+            </details>
+            {% endif %}
+{% if role != 'ADMIN' %}
             <details class="nav-group">
             <summary><span class="nav-icon" aria-hidden="true">▤</span><span class="tool-name">Tickets</span></summary>
             {% if role == 'REQUESTER' %}
@@ -32,34 +51,12 @@
             <a href="{{ url_for('tickets.scan_page') }}" class="{{ 'active' if ep == 'tickets.scan_page' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 12h10"/></svg><span class="tool-name">Scan QR</span></a>
             {% endif %}
             </details>
-            <details class="nav-group">
-            <summary><span class="nav-icon" aria-hidden="true">◇</span><span class="tool-name">Resources</span></summary>
-            <a href="{{ url_for('kb.index') }}" class="{{ 'active' if ep and ep.startswith('kb.') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1z M12 6v14"/></svg><span class="tool-name">Help Center</span></a>
-            <a href="{{ url_for('guide') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9a3 3 0 1 1 5 2q-2 1-2 4 M12 18h.1"/></svg><span class="tool-name">How it works</span></a>
-            {% if role != 'REQUESTER' %}
-            <a href="{{ url_for('assets.index') }}" class="{{ 'active' if ep and ep.startswith('assets.') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4 M7 21h10"/></svg><span class="tool-name">Equipment</span></a>
-            <a href="{{ url_for('admin.hours') }}">Office hours and team</a>
-            <a href="{{ url_for('admin.announcements') }}" class="{{ 'active' if ep == 'admin.announcements' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h5l12-5v16L8 15H3z M7 15l2 6"/></svg><span class="tool-name">Announcements</span></a>
-            {% endif %}
-            </details>
-            {% if role == 'ADMIN' %}
-            <details class="nav-group">
-            <summary><span class="nav-icon" aria-hidden="true">⚙</span><span class="tool-name">Administration</span></summary>
-            <a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep in ('admin.users', 'admin.user_edit') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a3 3 0 1 0-6 0 3 3 0 0 0 6 0 M2 20v-2a7 7 0 0 1 14 0v2 M16 5a3 3 0 0 1 0 6 M18 14q4 1 4 6"/></svg><span class="tool-name">Manage Users</span></a>
-            {% if not read_only_admin %}
-            <a href="{{ url_for('admin.staff_new') }}" class="{{ 'active' if ep == 'admin.staff_new' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M13 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M1 21a8 8 0 0 1 16 0 M19 7v8 M15 11h8"/></svg><span class="tool-name">Create ICT Staff</span></a>
-            {% endif %}
-            <a href="{{ url_for('admin.categories') }}" class="{{ 'active' if ep == 'admin.categories' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h9l9 9-9 9-9-9z M7 8h1"/></svg><span class="tool-name">Categories</span></a>
-
-            <a href="{{ url_for('admin.settings') }}" class="{{ 'active' if ep == 'admin.settings' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h6 M13 6h8 M3 12h12 M19 12h2 M3 18h2 M9 18h12 M9 3v6 M15 9v6 M7 15v6"/></svg><span class="tool-name">System Settings</span></a>
-            </details>
-            <details class="nav-group">
-            <summary><span class="nav-icon" aria-hidden="true">▥</span><span class="tool-name">Reports and logs</span></summary>
-            <a href="{{ url_for('admin.reports') }}" class="{{ 'active' if ep == 'admin.reports' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18 M7 17v-4 M12 17V8 M17 17V5"/></svg><span class="tool-name">Reports</span></a>
-            <a href="{{ url_for('admin.health') }}" class="{{ 'active' if ep == 'admin.health' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg><span class="tool-name">System Health</span></a>
-            <a href="{{ url_for('admin.audit_log') }}" class="{{ 'active' if ep == 'admin.audit_log' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h5"/></svg><span class="tool-name">Activity Log</span></a>
-            </details>
-            {% endif %}
+{% if role == 'STAFF' %}
+<a href="{{ url_for('assets.index') }}" class="{{ 'active' if ep and ep.startswith('assets.') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4 M7 21h10"/></svg><span class="tool-name">Equipment</span></a>
+<a href="{{ url_for('admin.hours') }}" class="{{ 'active' if ep == 'admin.hours' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span class="tool-name">Office hours and team</span></a>
+<a href="{{ url_for('admin.announcements') }}" class="{{ 'active' if ep == 'admin.announcements' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h5l12-5v16L8 15H3z M7 15l2 6"/></svg><span class="tool-name">Announcements</span></a>
+{% endif %}{% endif %}
+<a href="{{ url_for('kb.index') }}" class="{{ 'active' if ep and ep.startswith('kb.') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1z M12 6v14"/></svg><span class="tool-name">Help Center</span></a>
         </nav>
 
         <p class="side-foot">&copy; {{ current_year }} Marikina Polytechnic College &middot; <a href="{{ url_for('privacy') }}">Privacy</a></p>
@@ -70,16 +67,6 @@
             <button class="nav-trigger" type="button" aria-controls="app-navigation" aria-expanded="false" aria-label="Open navigation">&#9776;</button>
             <h1>{% block page_title %}{% endblock %}</h1>
             <div class="user-chip">
-                {% if role in ('STAFF','ADMIN') %}
-                <form method="post" action="{{ url_for('account.availability') }}" class="duty-control">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
-                    <select name="duty" aria-label="Duty status">
-                        <option value="online" {{ 'selected' if g.profile.is_available }}>Online</option>
-                        <option value="away" {{ 'selected' if not g.profile.is_available and not g.profile.on_break }}>Away</option>
-                        <option value="break" {{ 'selected' if g.profile.on_break or g.profile.break_requested_at }}>{{ 'On break' if g.profile.on_break else 'Waiting for break' if g.profile.break_requested_at else 'Request break' }}</option>
-                    </select><button class="btn btn-sm" type="submit">Set</button>
-                </form>
-                {% endif %}
                 <a class="bell" href="{{ url_for('account.notifications') }}" aria-label="Notifications{% if nav_user.unread %} ({{ nav_user.unread }} unread){% endif %}" title="Notifications">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
                     {% if nav_user.unread %}<span class="bell-count">{{ nav_user.unread if nav_user.unread < 99 else '99+' }}</span>{% endif %}

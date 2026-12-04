@@ -1,0 +1,31 @@
+{% from '_macros.html' import field, name_fields, password_rules %}
+<section class="panel form-panel-wide">
+    <h3>Create account</h3>
+
+    {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+
+    <form action="{{ url_for('admin.staff_new') }}" method="POST" novalidate data-no-autofocus data-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div data-staff-names>{{ name_fields(values, errors) }}</div>
+
+        <div class="field"><label for="user_type">Account type</label><select id="user_type" name="user_type">{% for k,label in [('ICT_STAFF','ICT Staff'),('STUDENT','Student'),('FACULTY','Faculty'),('STAFF','Staff')] %}<option value="{{ k }}" {{ 'selected' if values.user_type == k }}>{{ label }}</option>{% endfor %}</select><p class="error-text">{{ errors.user_type }}</p></div>
+        {% include "_registration_details.html" %}
+        <div class="form-grid">
+            {{ field('username', 'Username', value=values.username, error=errors.username,
+                     placeholder='e.g. Maria.Santos', validate='username', fmt='username', maxlength=30) }}
+            {{ field('email', 'Email Address', type='email', value=values.email, error=errors.email,
+                     placeholder='name@gmail.com', validate='gmail', fmt='gmail') }}
+        </div>
+
+        {{ field('password', 'Temporary Password', type='password', error=errors.password,
+                 placeholder='Set a temporary password', autocomplete='new-password',
+                 validate='newpassword', password=true, maxlength=64) }}
+        {{ password_rules('password') }}
+
+        <div class="btn-row">
+            <button type="submit" class="btn btn-primary">Create account</button>
+            <button type="button" class="btn btn-ghost" data-clear>Clear</button>
+        </div>
+    </form>
+</section>

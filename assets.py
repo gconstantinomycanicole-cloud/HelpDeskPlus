@@ -71,7 +71,7 @@ def index():
 @bp.route("/new", methods=["GET", "POST"])
 @role_required(ROLE_STAFF, ROLE_ADMIN)
 def new():
-    return redirect(url_for("assets.bulk_import"), code=307 if request.method == "POST" else 302)
+    return equipment_entry(1)
 
 
 @bp.route("/<int:asset_id>")
@@ -99,8 +99,9 @@ def edit(asset_id):
     asset = load_asset(asset_id)
     original_place = asset.get("location") or ""
     building, _, lab = original_place.partition(", ")
-    known = building in BUILDINGS and re.fullmatch(r"Com Lab [0-9]{1,2}", lab)
-    values = dict(asset, building=building if known else "", lab=lab if known else "")
+    building = next((b for b in BUILDINGS if building.casefold() == b.casefold()), "")
+    known = building and (not lab or re.fullmatch(r"Com Lab [0-9]", lab))
+    values = dict(asset, building=building if known else "", lab=lab.removeprefix("Com Lab ") if known else "")
     errors = {}
     if request.method == "POST":
         for key in ("asset_type","status","building","lab","notes"):
@@ -109,10 +110,10 @@ def edit(asset_id):
             errors["form"] = "Choose a listed equipment type and status."
         if not known and not values["building"] and not values["lab"]:
             location = original_place
-        elif values["building"] in BUILDINGS and re.fullmatch(r"Com Lab [0-9]{1,2}", values["lab"]):
-            location = values["building"] + ", " + values["lab"]
+        elif values["building"] in BUILDINGS and re.fullmatch(r"[0-9]?", values["lab"]):
+            location = values["building"] + (", Com Lab " + values["lab"] if values["lab"] else "")
         else:
-            errors["form"] = "Choose a building and enter Com Lab followed by one or two digits."
+            errors["form"] = "Choose a building and enter a single lab digit if applicable."
         if len(values["notes"]) > 25 and values["notes"] != asset.get("notes"):
             errors["form"] = "Use at most 25 characters in a new note."
         if not errors:
@@ -193,30 +194,39 @@ def labels():
                     headers={"Content-Disposition": "inline; filename=helpdesk-qr-labels.pdf"})
 
 
-BUILDINGS = ("Acad Bldg", "Tech Bldg", "Admin Bldg", "Civil Tech Bldg", "TE Bldg", "Others")
+BUILDINGS = ("Acad BLDG", "Tech BLDG", "Admin BLDG", "Civil Tech BLDG", "TE BLDG", "Others")
 
 @bp.route("/import", methods=["GET", "POST"])
 @role_required(ROLE_STAFF, ROLE_ADMIN)
 def bulk_import():
-    rows, error = [{}], ""
+    return equipment_entry(10)
+
+
+def equipment_entry(limit):
+    rows, error = [{} for _ in range(limit)], ""
     if request.method == "POST":
         fields = ("asset_type", "building", "lab", "notes")
         columns = [request.form.getlist(k) for k in fields]
-        if not 1 <= len(columns[0]) <= 100 or len({len(c) for c in columns}) != 1:
+        if not 1 <= len(columns[0]) <= limit or len({len(c) for c in columns}) != 1:
             abort(400)
         rows = [dict(zip(fields, row)) for row in zip(*columns)]
         records = []
         for n, row in enumerate(rows, 1):
+            if not any(row.values()):
+                continue
             if (row["asset_type"] not in ASSET_TYPES or row["building"] not in BUILDINGS
-                    or not re.fullmatch(r"Com Lab [0-9]{1,2}", row["lab"]) or len(row["notes"]) > 25):
-                error = f"Row {n}: choose a type and building, enter Com Lab followed by one or two digits, and keep notes within 25 characters."
+                    or not re.fullmatch(r"[0-9]?", row["lab"]) or len(row["notes"]) > 25):
+                error = f"Row {n}: choose a type and building, enter a single lab digit if applicable, and keep notes within 25 characters."
                 break
             records.append({"asset_tag":"MPC-" + uuid.uuid4().hex[:16].upper(), "name":row["asset_type"],
-                            "asset_type":row["asset_type"], "location":row["building"] + ", " + row["lab"],
+                            "asset_type":row["asset_type"], "location":row["building"] + (", Com Lab " + row["lab"] if row["lab"] else ""),
                             "status":"ACTIVE", "notes":row["notes"] or None})
+        if not records and not error:
+            error = "Complete at least one equipment entry."
+        rows.extend({} for _ in range(limit - len(rows)))
         if not error:
             saved = db().table("assets").insert(records).execute().data
             audit(g.profile["user_id"], "ASSETS_IMPORTED", "asset", None, count=len(saved))
             flash(f"{len(saved)} equipment records added. Their QR labels are ready.", "success")
             return redirect(url_for("assets.detail",asset_id=saved[0]["asset_id"]) if len(saved)==1 else url_for("assets.index"))
-    return render_template("assets_import.html", rows=rows, error=error, buildings=BUILDINGS, types=ASSET_TYPES)
+    return render_template("assets_import.html", rows=rows, limit=limit, error=error, buildings=BUILDINGS, types=ASSET_TYPES)

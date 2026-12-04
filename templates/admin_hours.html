@@ -56,12 +56,20 @@
             <div class="form-grid">
                 <div class="field {{ 'has-error' if errors.start }}">
                     <label for="start">Opens</label>
-                    <select id="start" name="start">{% for minute in range(0,1440) if minute % 5 == 0 or '%02d:%02d'|format(minute//60, minute%60) == values.start %}{% set time = '%02d:%02d'|format(minute//60, minute%60) %}<option {{ 'selected' if time == values.start }}>{{ time }}</option>{% endfor %}</select>
+                    <div class="time-picker">
+                        <input id="start" type="number" min="0" max="23" name="start_hour" value="{{ values.start[:2] }}" aria-label="start hour, 0 to 23" required>
+                        <span aria-hidden="true">:</span>
+                        <input type="number" min="0" max="59" name="start_minute" value="{{ values.start[3:5] }}" aria-label="start minute" required>
+                    </div>
                     <p class="error-text" role="alert">{{ errors.start }}</p>
                 </div>
                 <div class="field {{ 'has-error' if errors.end }}">
                     <label for="end">Closes</label>
-                    <select id="end" name="end">{% for minute in range(0,1440) if minute % 5 == 0 or '%02d:%02d'|format(minute//60, minute%60) == values.end %}{% set time = '%02d:%02d'|format(minute//60, minute%60) %}<option {{ 'selected' if time == values.end }}>{{ time }}</option>{% endfor %}</select>
+                    <div class="time-picker">
+                        <input id="end" type="number" min="0" max="23" name="end_hour" value="{{ values.end[:2] }}" aria-label="end hour, 0 to 23" required>
+                        <span aria-hidden="true">:</span>
+                        <input type="number" min="0" max="59" name="end_minute" value="{{ values.end[3:5] }}" aria-label="end minute" required>
+                    </div>
                     <p class="error-text" role="alert">{{ errors.end }}</p>
                 </div>
             </div>

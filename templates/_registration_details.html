@@ -1,0 +1,24 @@
+{% from '_macros.html' import field, select_field %}
+{% from '_affiliation.html' import affiliation with context %}
+{# Details that depend on the user type (shown/hidden by JavaScript) #}
+    <div data-type-section="STUDENT" {% if values.user_type != 'STUDENT' %}hidden{% endif %}>
+        <div class="form-grid">
+            {{ field('student_number', 'Student Number', value=values.student_number,
+                     error=errors.student_number, placeholder='e.g. 2024-00123', validate='idnumber',
+                     fmt='id', maxlength=20, disabled=(values.user_type != 'STUDENT')) }}
+            {{ select_field('year_level', 'Year Level', year_levels, selected=values.year_level,
+                            error=errors.year_level, rule='yearlevel', placeholder='Select year level',
+                            disabled=(values.user_type != 'STUDENT')) }}
+        </div>
+        {{ affiliation('program','STUDENT','Program / Course',values.program,errors.program) }}
+    </div>
+
+    <div data-type-section="FACULTY STAFF ICT_STAFF" {% if values.user_type not in ('FACULTY', 'STAFF', 'ICT_STAFF') %}hidden{% endif %}>
+        <div class="form-grid">
+            {{ field('employee_id', 'Employee ID', value=values.employee_id, error=errors.employee_id,
+                     placeholder='e.g. EMP-0123', validate='idnumber', fmt='id', maxlength=20,
+                     disabled=(values.user_type not in ('FACULTY', 'STAFF', 'ICT_STAFF'))) }}
+            <div data-type-section="FACULTY">{{ affiliation('faculty_choice','FACULTY','Faculty',values.department if values.user_type == 'FACULTY' else '',errors.department) }}</div>
+            <div data-type-section="STAFF">{{ affiliation('office_choice','STAFF','Office',values.department if values.user_type == 'STAFF' else '',errors.department) }}</div>
+        </div>
+    </div>

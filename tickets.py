@@ -167,7 +167,7 @@ def read_filters(default_assign="all"):
     }
 
 
-def render_list(scope, heading, subtitle, default_assign="all"):
+def render_list(scope, heading, subtitle, default_assign="all", category_errors=None, category_values=None):
     f = read_filters(default_assign)
     uid = g.profile["user_id"]
 
@@ -221,7 +221,7 @@ def render_list(scope, heading, subtitle, default_assign="all"):
         "tickets_list.html", rows=rows, f=f, scope=scope, heading=heading,
         subtitle=subtitle, total=total, page=f["page"], pages=pages,
         base_args=base_args, categories=list_categories(active_only=False),
-        endpoint=request.endpoint,
+        endpoint="tickets.queue" if scope == "queue" else request.endpoint, category_errors=category_errors, category_values=category_values,
     )
 
 

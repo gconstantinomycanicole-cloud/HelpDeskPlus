@@ -16,6 +16,7 @@
     .filter-label { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; opacity: .65; min-width: 54px; }
 </style>
 
+<div class="{{ 'manage-split' if not read_only_admin }}"><div class="list-pane">
 <div class="page-head">
     <div class="greeting" style="margin:0">
         <h2>Accounts</h2>
@@ -23,7 +24,7 @@
     </div>
     <div class="actions">
         <a class="btn btn-ghost" href="{{ url_for('admin.users_export') }}">Download CSV</a>
-        {% if not read_only_admin %}<a class="btn btn-primary" href="{{ url_for('admin.staff_new') }}">Create ICT Staff</a>{% endif %}
+
     </div>
 </div>
 
@@ -100,4 +101,5 @@
         <p class="empty">No accounts match this view.</p>
     {% endif %}
 </div>
+</div>{% if not read_only_admin %}<aside id="create-account">{% with errors=create_errors, values=create_values %}{% include "_create_account.html" %}{% endwith %}</aside>{% endif %}</div>
 {% endblock %}

@@ -30,6 +30,10 @@ def actor():
 @bp.route("/users")
 @role_required(ROLE_ADMIN)
 def users():
+    return users_page()
+
+
+def users_page(create_values=None, create_errors=None):
     status = request.args.get("status", "ALL").upper()
     q = re.sub(r"[^\w .@-]", "", request.args.get("q", "")).strip()
 
@@ -92,7 +96,7 @@ def users():
             or needle in (u.get("email") or "").lower()
             or needle in (u.get("id_number") or "").lower()
         ]
-    return render_template("admin_users.html", users=rows, counts=counts, status=status, q=q,
+    return render_template("admin_users.html", create_values=create_values or {}, create_errors=create_errors or {}, year_levels=YEAR_LEVELS, users=rows, counts=counts, status=status, q=q,
                            kind=kind, kinds=kinds, kind_counts=kind_counts)
 
 
@@ -225,7 +229,7 @@ def user_edit(user_id):
         f = request.form
         values, full_name = parse_name(f, errors)
         id_number = f.get("id_number", "").strip().upper()
-        department = title_phrase(f.get("department", ""))
+        department = selected_affiliation(f, "STUDENT" if is_student else person.get("user_type"), "department", errors, existing=person.get("department") or "", required=False)
         year = f.get("year_level", "")
         role = role_of(person) if is_self else f.get("role", "").upper()
         values.update(id_number=id_number, department=department,
@@ -233,12 +237,12 @@ def user_edit(user_id):
 
         if role not in (ROLE_REQUESTER, ROLE_STAFF, ROLE_ADMIN):
             errors["role"] = "Choose a role."
-        if id_number and not ID_RE.match(id_number):
+        if id_number and not is_student and id_number != person.get("id_number") and not valid_employee_id(id_number):
+            errors["id_number"] = "Use an employee ID with a digit and at most two internal hyphens."
+        elif id_number and not ID_RE.match(id_number):
             errors["id_number"] = "3-20 characters: letters, numbers and hyphens only."
         elif id_number and not re.search(r"[0-9]", id_number):
             errors["id_number"] = "The ID must include at least one number, e.g. 2024-00123."
-        if department and not DEPT_RE.match(department):
-            errors["department"] = "Use letters and spaces only (2-80 characters)."
         if is_student and year and year not in YEAR_LEVELS:
             errors["year_level"] = "Select a year level."
 
@@ -374,9 +378,15 @@ def hours():
     if request.method == "POST":
         f = request.form
         picked = {int(x) for x in f.getlist("days") if x.isdigit() and 1 <= int(x) <= 7}
-        open_t = parse_clock(f.get("start", ""), None)
-        close_t = parse_clock(f.get("end", ""), None)
-        values = {"days": picked, "start": f.get("start", ""), "end": f.get("end", ""),
+        def clock_value(key):
+            hour, minute = f.get(key + "_hour", ""), f.get(key + "_minute", "")
+            if not (re.fullmatch("[0-9]{1,2}", hour) and re.fullmatch("[0-9]{1,2}", minute)):
+                return ""
+            return f"{int(hour):02}:{int(minute):02}"
+        start_value, end_value = clock_value("start"), clock_value("end")
+        open_t = parse_clock(start_value, None)
+        close_t = parse_clock(end_value, None)
+        values = {"days": picked, "start": start_value, "end": end_value,
                   "reply": f.get("reply") == "on"}
         if not picked:
             errors["days"] = "Choose at least one working day."
@@ -536,9 +546,18 @@ def staff_new():
         username = clean_username(f.get("username", ""))
         email = f.get("email", "").strip().lower()
         password = f.get("password", "")
+        kind = f.get("user_type", "ICT_STAFF")
         employee_id = f.get("employee_id", "").strip().upper()
+        affiliation = {}
+        values["user_type"] = kind
         values.update({"username": username, "email": email, "employee_id": employee_id})
-        if employee_id.startswith("-") or employee_id.endswith("-") or not ID_RE.fullmatch(employee_id) or not re.search(r"[0-9]", employee_id):
+        if kind in USER_TYPES:
+            details, affiliation = parse_affiliation(f, kind, errors)
+            values.update(details)
+            employee_id = affiliation.get("id_number", "")
+        elif kind != "ICT_STAFF":
+            errors["user_type"] = "Select an account type."
+        elif not valid_employee_id(employee_id):
             errors["employee_id"] = "Enter an employee ID with 3-20 letters, numbers or hyphens, including a number."
 
         if not username:
@@ -579,7 +598,7 @@ def staff_new():
                 uid = created.user.id
                 save_profile(
                     uid,
-                    {"role": ROLE_STAFF, "status": STATUS_ACTIVE, "user_type": "ICT_STAFF", "id_number": employee_id,
+                    {"role": ROLE_STAFF if kind == "ICT_STAFF" else ROLE_REQUESTER, "status": STATUS_ACTIVE, "user_type": kind, "id_number": employee_id, **affiliation,
                      "first_name": values["first_name"],
                      "middle_name": values["middle_name"] or None,
                      "surname": values["surname"],
@@ -587,8 +606,8 @@ def staff_new():
                     base={"full_name": full_name, "username": username, "email": email},
                 )
                 record_password(uid, password, "admin_created")
-                audit(actor(), "STAFF_CREATED", "user", uid, user=username)
-                flash(f"ICT Staff account created for {full_name}. They can log in now "
+                audit(actor(), "STAFF_CREATED" if kind == "ICT_STAFF" else "USER_CREATED", "user", uid, user=username)
+                flash(f"Account created for {full_name}. They can log in now "
                       f"with username \"{username}\" and the temporary password you set.",
                       "success")
                 return redirect(url_for("admin.users"))
@@ -607,7 +626,7 @@ def staff_new():
                     errors["form"] = ("Could not create the account. Check that the email "
                                       "is new and that the database setup (schema.sql) was run.")
 
-    return render_template("admin_staff_new.html", errors=errors, values=values)
+    return users_page(values, errors) if request.method == "POST" else redirect(url_for("admin.users", _anchor="create-account"))
 
 
 # ------------------------------------------------------------------ #
@@ -637,11 +656,14 @@ def categories():
                 cache_drop("cats:")
                 audit(actor(), "CATEGORY_CREATED", "category", name)
                 flash(f"Category \"{name}\" added.", "success")
-                return redirect(url_for("admin.categories"))
+                return redirect(url_for("tickets.queue", _anchor="ticket-categories"))
             except Exception:
                 current_app.logger.exception("Category creation failed")
                 errors["form"] = "Could not add the category."
-    return render_template("admin_categories.html", rows=rows, errors=errors, values=values)
+    if errors:
+        from tickets import render_list
+        return render_list("queue", "Tickets", "Review and assign tickets.", category_errors=errors, category_values=values)
+    return redirect(url_for("tickets.queue", _anchor="ticket-categories"))
 
 
 @bp.route("/categories/<int:category_id>", methods=["POST"])
@@ -673,7 +695,7 @@ def category_update(category_id):
         except Exception:
             current_app.logger.exception("Category update failed")
             flash("Could not save the category.", "error")
-    return redirect(url_for("admin.categories"))
+    return redirect(url_for("tickets.queue", _anchor="ticket-categories"))
 
 
 # ------------------------------------------------------------------ #

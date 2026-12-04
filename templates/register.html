@@ -17,32 +17,7 @@
                     error=errors.user_type, rule='usertype', placeholder='Select user type',
                     hint='Staff means school employees. ICT Staff accounts are created by the admin.') }}
 
-    {# Details that depend on the user type (shown/hidden by JavaScript) #}
-    <div data-type-section="STUDENT" {% if values.user_type != 'STUDENT' %}hidden{% endif %}>
-        <div class="form-grid">
-            {{ field('student_number', 'Student Number', value=values.student_number,
-                     error=errors.student_number, placeholder='e.g. 2024-00123', validate='idnumber',
-                     fmt='id', maxlength=20, disabled=(values.user_type != 'STUDENT')) }}
-            {{ select_field('year_level', 'Year Level', year_levels, selected=values.year_level,
-                            error=errors.year_level, rule='yearlevel', placeholder='Select year level',
-                            disabled=(values.user_type != 'STUDENT')) }}
-        </div>
-        {{ field('program', 'Program / Course', value=values.program, error=errors.program,
-                 placeholder='e.g. BS Information Technology', validate='dept', fmt='affiliation', maxlength=80,
-                 disabled=(values.user_type != 'STUDENT')) }}
-    </div>
-
-    <div data-type-section="FACULTY STAFF" {% if values.user_type not in ('FACULTY', 'STAFF') %}hidden{% endif %}>
-        <div class="form-grid">
-            {{ field('employee_id', 'Employee ID', value=values.employee_id, error=errors.employee_id,
-                     placeholder='e.g. EMP-0123', validate='idnumber', fmt='id', maxlength=20,
-                     disabled=(values.user_type not in ('FACULTY', 'STAFF'))) }}
-            {{ field('department', 'College / Department', value=values.department, error=errors.department,
-                     placeholder='e.g. College of Education', validate='dept', fmt='affiliation', maxlength=80,
-                     disabled=(values.user_type not in ('FACULTY', 'STAFF'))) }}
-        </div>
-    </div>
-
+    {% include "_registration_details.html" %}
     <div class="form-grid">
         {{ field('username', 'Username', value=values.username, error=errors.username,
                  placeholder='e.g. Juan.DelaCruz', autocomplete='username',

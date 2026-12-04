@@ -16,7 +16,7 @@
         <div class="form-grid"><label>Building<select name="building">
             <option value="">{{ editing.location or 'Choose building' }}</option>
             {% for b in buildings %}<option {{ 'selected' if b == values.building }}>{{ b }}</option>{% endfor %}
-        </select></label><label>Computer lab<input name="lab" value="{{ values.lab }}" pattern="Com Lab [0-9]{1,2}" placeholder="Com Lab 1" maxlength="10"></label></div>
+        </select></label><label>Computer lab<input name="lab" value="{{ values.lab }}" data-lab inputmode="numeric" pattern="[0-9]" placeholder="1" maxlength="1"></label></div>
         {{ textarea_field('notes', 'Note (optional)', value=values.notes or '', error=errors.notes, validate='', minlen=0, maxlen=25, rows=2) }}
         <div class="btn-row">
             <button type="submit" class="btn btn-primary">Save Equipment</button>

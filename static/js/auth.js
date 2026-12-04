@@ -46,12 +46,12 @@
     ),
     username: (v) => {
       const clean = v.replace(/[^A-Za-z0-9._]/g, '');
-      return clean;
+      return clean.replace(/^\.+/, '').replace(/\.{2,}/g, '.');
     },
     letters: (v) => v.replace(/[^a-z]/gi, ''),
     closure: (v) => v.replace(/^[^\p{L}]+/u, '').replace(/^\p{L}/u, c => c.toUpperCase()),
     category: (v) => v.replace(/[^a-zA-Z /]/g, '').trimStart().replace(/(^|[ /])([a-z])/g, (_, sep, c) => sep + c.toUpperCase()),
-    gmail: (v) => v.trimStart(),
+    gmail: (v) => v.replace(/[^A-Za-z0-9.@+_-]/g, '').replace(/(@[^@]*)@/g, '$1'),
     affiliation: (v) => titlePhrase(v.trimStart().normalize('NFC').replace(/[^\p{L} ]/gu, '')),
     password: (v) => v.replace(/\s/gu, ''),
     phrase: (v) => titlePhrase(
@@ -105,7 +105,8 @@
   });
 
   document.querySelectorAll('[name="employee_id"]').forEach(el => {
-    el.addEventListener('input', () => { el.value = el.value.replace(/^-+/, ''); });
+    el.addEventListener('input', () => { let separators = 0;
+      el.value = el.value.replace(/^-+/, '').replace(/-+/g, () => ++separators <= 2 ? '-' : ''); });
     el.addEventListener('blur', () => { el.value = el.value.replace(/-+$/, ''); });
   });
   document.querySelectorAll('[data-staff-names] input[data-format="name"]').forEach(el => {
@@ -258,6 +259,22 @@
     [...form.querySelectorAll('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])')];
 
   /* ---------- Details that depend on the user type ---------- */
+  function syncAffiliation(picker) {
+    const select = picker.querySelector('select');
+    const label = picker.querySelector('.custom-affiliation');
+    const input = label.querySelector('input');
+    label.hidden = select.value !== '__other__';
+    input.disabled = label.hidden || select.disabled;
+    input.required = !input.disabled;
+  }
+  document.querySelectorAll('.affiliation-picker').forEach(picker => {
+    picker.querySelector('select').addEventListener('change', () => syncAffiliation(picker));
+    const other = picker.querySelector('[data-affiliation-other]');
+    other.addEventListener('input', () => {
+      other.value = other.value.replace(/[^\p{L} ()/'-]/gu,'').replace(/^[^\p{L}]+/u,'');
+    });
+    syncAffiliation(picker);
+  });
   function syncTypeSections(form) {
     const sel = form.querySelector('#user_type');
     if (!sel) return;
@@ -270,13 +287,7 @@
         if (!on) setError(el, '');
       });
     });
-    const dept = form.querySelector('#department');
-    if (dept) {
-      const staff = type === 'STAFF';
-      const label = form.querySelector('label[for="department"]');
-      if (label) label.textContent = staff ? 'Office' : 'College / Department';
-      dept.placeholder = staff ? 'e.g. Office of the Registrar' : 'e.g. College of Education';
-    }
+    form.querySelectorAll('.affiliation-picker').forEach(syncAffiliation);
   }
 
   /* ---------- Per-form wiring ---------- */

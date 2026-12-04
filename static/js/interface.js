@@ -84,19 +84,9 @@
   }
 })();
 
-const equipmentEntry = document.querySelector('#equipment-entry');
-if (equipmentEntry) {
-  const rows = equipmentEntry.querySelector('#equipment-rows');
-  document.querySelector('#add-equipment-row').addEventListener('click', () => {
-    if (rows.children.length >= 100) return;
-    rows.append(document.querySelector('#equipment-row').content.cloneNode(true));
-    rows.lastElementChild.querySelector('select').focus();
-  });
-  rows.addEventListener('click', event => {
-    if (event.target.closest('[data-remove-row]') && rows.children.length > 1)
-      event.target.closest('.equipment-row').remove();
-  });
-}
+document.querySelectorAll('[data-lab]').forEach(input => {
+  input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0,1); });
+});
 const statusSelect = document.querySelector('select[name="status"]');
 const resolutionPhoto = document.querySelector('input[name="photo"]');
 if (statusSelect && resolutionPhoto) {

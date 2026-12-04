@@ -1,0 +1,4 @@
+<section class="stat duty-card"><strong>{{ 'On break' if g.profile.on_break else 'Waiting for break' if g.profile.break_requested_at else 'Online' if g.profile.is_available != false else 'Away' }}</strong>
+<form method="post" action="{{ url_for('account.availability') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ url_for('dashboard') }}">
+{% if g.profile.on_break or g.profile.break_requested_at or g.profile.is_available == false %}<button class="btn btn-sm" name="duty" value="online">Return to duty</button>{% else %}<button class="btn btn-sm" name="duty" value="away">Set away</button><button class="btn btn-sm" name="duty" value="break">Request break</button>{% endif %}
+</form></section>

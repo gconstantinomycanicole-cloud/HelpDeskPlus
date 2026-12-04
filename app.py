@@ -62,6 +62,7 @@ if app.secret_key == "local-development-key-change-before-deployment":
 #  Template helpers                                                  #
 # ------------------------------------------------------------------ #
 app.jinja_env.globals.update(
+    affiliation_options=affiliation_options,
     role_of=role_of, status_of=status_of, role_label=role_label,
     csrf_token=csrf_token, fmt_hours=fmt_hours,
     recovery_available=recovery_available, is_main_admin=is_main_admin, is_online=is_online, last_seen_text=last_seen_text,
@@ -789,7 +790,6 @@ def dashboard():
         else:  # ADMIN: the heavy numbers are cached for 15 seconds
             raw = cache_get("dash:admin", 15)
             if raw is _MISS:
-                since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
                 raw = cache_set("dash:admin", tuple(run_parallel(
                     lambda: fetch_users(),
                     lambda: (db.table("ticket_details")
@@ -798,10 +798,8 @@ def dashboard():
                     lambda: (db.table("ticket_details").select(TICKET_COLS)
                              .order("created_at", desc=True).limit(6).execute()).data or [],
                     lambda: hotspots(db),
-                    lambda: (db.table("ticket_details").select("created_at")
-                             .gte("created_at", since).limit(5000).execute()).data or [],
                 )))
-            users, tickets, recent, hot, created = raw
+            users, tickets, recent, hot = raw
             week_ago = datetime.now(tz) - timedelta(days=7)
 
             def resolved_recently(row):
@@ -837,15 +835,6 @@ def dashboard():
             ctx["office_open"] = bool(is_open_at())
             ctx["recent"] = recent
             ctx["hotspots"] = hot
-            per_day = {}
-            for r in created:
-                ts = parse_ts(r["created_at"])
-                if ts:
-                    day = ts.astimezone(tz).date()
-                    per_day[day] = per_day.get(day, 0) + 1
-            today = datetime.now(tz).date()
-            ctx["trend"] = [((today - timedelta(days=i)).strftime("%b %d").replace(" 0", " "),
-                             per_day.get(today - timedelta(days=i), 0)) for i in range(13, -1, -1)]
     except Exception:
         app.logger.exception("Dashboard data failed")
         flash("Some dashboard information could not be loaded.", "error")
@@ -865,7 +854,6 @@ def dashboard():
         ctx.setdefault("pending", [])
         ctx.setdefault("on_duty_staff", [])
         ctx.setdefault("office_open", True)
-        ctx.setdefault("trend", [])
 
     return render_template("dashboard.html", **ctx)
 

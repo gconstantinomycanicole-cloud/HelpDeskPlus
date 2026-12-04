@@ -14,8 +14,9 @@
             {{ name_fields(values, errors) }}
             {{ field('id_number', 'ID Number', value=values.id_number, error=errors.id_number,
                      placeholder='Student number or employee ID', validate='idopt', fmt='id', maxlength=20) }}
-            {{ field('department', 'Program / College / Office', value=values.department, error=errors.department,
-                     placeholder='e.g. College of Engineering', validate='deptopt', fmt='affiliation', maxlength=80) }}
+            {% from '_affiliation.html' import affiliation with context %}
+            {% set kind = 'STUDENT' if is_student else person.user_type %}
+            {{ affiliation('department',kind,'Program / Course' if is_student else 'Faculty' if kind == 'FACULTY' else 'Office',values.department,errors.department,true) }}
             {% if is_student %}
                 {{ select_field('year_level', 'Year Level', year_levels, selected=values.year_level,
                                 error=errors.year_level, rule='yearlevel', placeholder='Select year level') }}

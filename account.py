@@ -54,15 +54,10 @@ def profile():
     if request.method == "POST":
         f = request.form
         values, full_name = parse_name(f, errors)
-        department = title_phrase(f.get("department", ""))
+        department = selected_affiliation(f, "STUDENT" if is_student else me.get("user_type"), "department", errors, existing=me.get("department") or "", required=needs_department)
         year = f.get("year_level", "")
         values.update(department=department, year_level=year)
 
-        if needs_department or department:
-            if not department:
-                errors["department"] = "Please enter your college, department or office."
-            elif not DEPT_RE.match(department):
-                errors["department"] = "Use letters and spaces only (2-80 characters)."
         if is_student and year not in YEAR_LEVELS:
             errors["year_level"] = "Select your year level."
 
