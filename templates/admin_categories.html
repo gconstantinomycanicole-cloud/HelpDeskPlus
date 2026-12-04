@@ -11,7 +11,7 @@
     <form method="POST" novalidate data-form class="cat-add">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {{ field('category_name', 'Name', value=values.category_name, error=errors.category_name,
-                 placeholder='e.g. Audio / Visual', validate='text', minlen=2, maxlength=60, fmt='sentence') }}
+                 placeholder='e.g. Audio / Visual', validate='text', minlen=2, maxlength=60, fmt='category') }}
         {{ field('description', 'Description (optional)', value=values.description, error=errors.description,
                  placeholder='Short explanation shown to staff', validate='', maxlength=200, fmt='sentence') }}
         <button type="submit" class="btn btn-primary">Add Category</button>
@@ -26,7 +26,7 @@
               class="cat-row {{ '' if c.is_active else 'off' }}" novalidate data-form data-no-autofocus>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {{ field('cn' ~ c.category_id, 'Name', name='category_name', value=c.category_name,
-                     validate='text', minlen=2, maxlength=60, fmt='sentence') }}
+                     validate='text', minlen=2, maxlength=60, fmt='category') }}
             {{ field('cd' ~ c.category_id, 'Description', name='description', value=c.description or '',
                      validate='', maxlength=200, fmt='sentence') }}
             <label class="check"><input type="checkbox" name="is_active" {{ 'checked' if c.is_active }}> Active</label>

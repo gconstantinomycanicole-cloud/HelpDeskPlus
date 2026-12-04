@@ -19,7 +19,7 @@
 
 <section class="panel" style="margin-top:16px">
     <h3>Did this solve your problem?</h3>
-    <form method="POST" action="{{ url_for('kb.vote', article_id=a.article_id) }}" class="actions">
+    <form method="POST" data-personal-feedback action="{{ url_for('kb.vote', article_id=a.article_id) }}" class="actions">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button name="helpful" value="yes" class="btn btn-sm {{ 'btn-ok' if my_vote is true else 'btn-ghost' }}">Yes, it helped</button>
         <button name="helpful" value="no" class="btn btn-sm {{ 'btn-line-danger' if my_vote is false else 'btn-ghost' }}">No</button>

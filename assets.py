@@ -1,4 +1,5 @@
 """Equipment registry with QR labels. Scan a label, report a problem in seconds."""
+import uuid
 import io
 import os
 import re
@@ -44,36 +45,6 @@ def qr_drawing(data, size):
     return drawing
 
 
-def parse_asset(form, editing_id=None):
-    errors = {}
-    tag = form.get("asset_tag", "").strip().upper()
-    name = cap_first(form.get("name", ""))
-    kind = form.get("asset_type", "")
-    place = cap_first(form.get("location", ""))
-    status = form.get("status", "ACTIVE")
-    notes = cap_first_ml(form.get("notes", ""))
-
-    if not tag:
-        errors["asset_tag"] = "Please enter the asset tag."
-    elif not TAG_RE.match(tag):
-        errors["asset_tag"] = "2-40 characters: letters, numbers and - . _ only."
-    else:
-        clash = db().table("assets").select("asset_id, asset_tag").ilike("asset_tag", tag).limit(5).execute().data or []
-        if any(r["asset_tag"].upper() == tag and r["asset_id"] != editing_id for r in clash):
-            errors["asset_tag"] = "That tag is already used by another asset."
-    check_text(errors, "name", name, "equipment name", 2, 80)
-    if kind not in ASSET_TYPES:
-        errors["asset_type"] = "Choose a type."
-    if len(place) > 80:
-        errors["location"] = "Please keep the location under 80 characters."
-    if status not in ASSET_STATUSES:
-        errors["status"] = "Choose a status."
-    if len(notes) > 300:
-        errors["notes"] = "Please keep the notes under 300 characters."
-    return {"asset_tag": tag, "name": name, "asset_type": kind, "location": place,
-            "status": status, "notes": notes}, errors
-
-
 @bp.route("/")
 @role_required(ROLE_STAFF, ROLE_ADMIN)
 def index():
@@ -100,20 +71,7 @@ def index():
 @bp.route("/new", methods=["GET", "POST"])
 @role_required(ROLE_STAFF, ROLE_ADMIN)
 def new():
-    errors, values = {}, {"status": "ACTIVE"}
-    if request.method == "POST":
-        values, errors = parse_asset(request.form)
-        if not errors:
-            try:
-                row = db().table("assets").insert({**values, "notes": values["notes"] or None,
-                                                    "location": values["location"] or None}).execute().data[0]
-                audit(g.profile["user_id"], "ASSET_CREATED", "asset", row["asset_id"], tag=values["asset_tag"])
-                flash("Equipment added. Print its QR label from the asset page.", "success")
-                return redirect(url_for("assets.detail", asset_id=row["asset_id"]))
-            except Exception:
-                current_app.logger.exception("Asset creation failed")
-                errors["form"] = "Could not save the equipment."
-    return render_template("asset_form.html", errors=errors, values=values, editing=None)
+    return redirect(url_for("assets.bulk_import"), code=307 if request.method == "POST" else 302)
 
 
 @bp.route("/<int:asset_id>")
@@ -139,20 +97,35 @@ def detail(asset_id):
 @role_required(ROLE_STAFF, ROLE_ADMIN)
 def edit(asset_id):
     asset = load_asset(asset_id)
-    errors, values = {}, {k: asset.get(k) or "" for k in ("asset_tag", "name", "asset_type", "location", "status", "notes")}
+    original_place = asset.get("location") or ""
+    building, _, lab = original_place.partition(", ")
+    known = building in BUILDINGS and re.fullmatch(r"Com Lab [0-9]{1,2}", lab)
+    values = dict(asset, building=building if known else "", lab=lab if known else "")
+    errors = {}
     if request.method == "POST":
-        values, errors = parse_asset(request.form, editing_id=asset_id)
+        for key in ("asset_type","status","building","lab","notes"):
+            values[key] = request.form.get(key, "")
+        if values["asset_type"] not in ASSET_TYPES or values["status"] not in ASSET_STATUSES:
+            errors["form"] = "Choose a listed equipment type and status."
+        if not known and not values["building"] and not values["lab"]:
+            location = original_place
+        elif values["building"] in BUILDINGS and re.fullmatch(r"Com Lab [0-9]{1,2}", values["lab"]):
+            location = values["building"] + ", " + values["lab"]
+        else:
+            errors["form"] = "Choose a building and enter Com Lab followed by one or two digits."
+        if len(values["notes"]) > 25 and values["notes"] != asset.get("notes"):
+            errors["form"] = "Use at most 25 characters in a new note."
         if not errors:
             try:
-                db().table("assets").update({**values, "notes": values["notes"] or None,
-                                             "location": values["location"] or None}).eq("asset_id", asset_id).execute()
+                db().table("assets").update({"asset_type":values["asset_type"], "status":values["status"],
+                                             "notes":values["notes"] or None, "location":location or None}).eq("asset_id", asset_id).execute()
                 audit(g.profile["user_id"], "ASSET_EDITED", "asset", asset_id, tag=values["asset_tag"])
                 flash("Equipment saved.", "success")
                 return redirect(url_for("assets.detail", asset_id=asset_id))
             except Exception:
                 current_app.logger.exception("Asset update failed")
                 errors["form"] = "Could not save the equipment."
-    return render_template("asset_form.html", errors=errors, values=values, editing=asset)
+    return render_template("asset_form.html", errors=errors, values=values, editing=asset, buildings=BUILDINGS)
 
 
 @bp.route("/<int:asset_id>/qr.svg")
@@ -220,44 +193,30 @@ def labels():
                     headers={"Content-Disposition": "inline; filename=helpdesk-qr-labels.pdf"})
 
 
+BUILDINGS = ("Acad Bldg", "Tech Bldg", "Admin Bldg", "Civil Tech Bldg", "TE Bldg", "Others")
+
 @bp.route("/import", methods=["GET", "POST"])
-@role_required(ROLE_ADMIN)
+@role_required(ROLE_STAFF, ROLE_ADMIN)
 def bulk_import():
-    """Add many pieces of equipment at once by pasting lines: TAG, Name, Type, Location."""
-    errors, text, report = {}, "", None
+    rows, error = [{}], ""
     if request.method == "POST":
-        text = request.form.get("lines", "")
-        lines = [ln.strip() for ln in text.replace("\r", "\n").split("\n") if ln.strip()][:300]
-        if not lines:
-            errors["lines"] = "Paste at least one line."
-        else:
-            added, problems = 0, []
-            existing = {r["asset_tag"].upper() for r in
-                        (db().table("assets").select("asset_tag").limit(20000).execute().data or [])}
-            batch = []
-            for n, line in enumerate(lines, 1):
-                parts = [p.strip() for p in line.split(",")]
-                if len(parts) < 2:
-                    problems.append(f"Line {n}: needs at least a tag and a name.")
-                    continue
-                tag, name = parts[0].upper(), cap_first(parts[1])
-                kind = next((t for t in ASSET_TYPES if len(parts) > 2 and t.lower() == parts[2].lower()), "Other")
-                place = cap_first(parts[3]) if len(parts) > 3 else ""
-                if not TAG_RE.match(tag):
-                    problems.append(f"Line {n}: tag \"{parts[0][:20]}\" is not valid.")
-                elif tag in existing:
-                    problems.append(f"Line {n}: {tag} already exists.")
-                elif not 2 <= len(name) <= 80:
-                    problems.append(f"Line {n}: name must be 2-80 characters.")
-                else:
-                    existing.add(tag)
-                    batch.append({"asset_tag": tag, "name": name, "asset_type": kind, "location": place[:80] or None})
-            if batch:
-                db().table("assets").insert(batch).execute()
-                added = len(batch)
-                audit(g.profile["user_id"], "ASSETS_IMPORTED", "asset", None, count=added)
-            report = {"added": added, "problems": problems[:12], "more": max(len(problems) - 12, 0)}
-            if added and not problems:
-                flash(f"{added} equipment records added.", "success")
-                return redirect(url_for("assets.index"))
-    return render_template("assets_import.html", errors=errors, text=text, report=report)
+        fields = ("asset_type", "building", "lab", "notes")
+        columns = [request.form.getlist(k) for k in fields]
+        if not 1 <= len(columns[0]) <= 100 or len({len(c) for c in columns}) != 1:
+            abort(400)
+        rows = [dict(zip(fields, row)) for row in zip(*columns)]
+        records = []
+        for n, row in enumerate(rows, 1):
+            if (row["asset_type"] not in ASSET_TYPES or row["building"] not in BUILDINGS
+                    or not re.fullmatch(r"Com Lab [0-9]{1,2}", row["lab"]) or len(row["notes"]) > 25):
+                error = f"Row {n}: choose a type and building, enter Com Lab followed by one or two digits, and keep notes within 25 characters."
+                break
+            records.append({"asset_tag":"MPC-" + uuid.uuid4().hex[:16].upper(), "name":row["asset_type"],
+                            "asset_type":row["asset_type"], "location":row["building"] + ", " + row["lab"],
+                            "status":"ACTIVE", "notes":row["notes"] or None})
+        if not error:
+            saved = db().table("assets").insert(records).execute().data
+            audit(g.profile["user_id"], "ASSETS_IMPORTED", "asset", None, count=len(saved))
+            flash(f"{len(saved)} equipment records added. Their QR labels are ready.", "success")
+            return redirect(url_for("assets.detail",asset_id=saved[0]["asset_id"]) if len(saved)==1 else url_for("assets.index"))
+    return render_template("assets_import.html", rows=rows, error=error, buildings=BUILDINGS, types=ASSET_TYPES)

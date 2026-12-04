@@ -38,7 +38,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
     PERMANENT_SESSION_LIFETIME=timedelta(days=30),
     SESSION_REFRESH_EACH_REQUEST=False,
-    MAX_CONTENT_LENGTH=1024 * 1024,      # no uploads: reject anything over 1 MB
+    MAX_CONTENT_LENGTH=6 * 1024 * 1024,
     SEND_FILE_MAX_AGE_DEFAULT=timedelta(days=30),   # css/js are cached (see url_defaults below)
 )
 
@@ -476,7 +476,7 @@ def login():
                         elif status_of(profile) == STATUS_DELETED:
                             if recover_deleted(profile, "OWNER"):
                                 notify_roles([ROLE_ADMIN], "Account restoration requested",
-                                             "A returning user is waiting for approval in Manage Users.")
+                                             "A returning user is waiting for approval in Manage Users.", subject_user_id=profile["user_id"])
                                 errors["form"] = "Restoration requested. Wait for an administrator to approve your account."
                             elif recovery_available(profile, "ADMIN"):
                                 errors["form"] = "Only an administrator can restore this account within 30 days of deletion."
@@ -917,6 +917,8 @@ def presence_ping():
     if not profile or status_of(profile) != STATUS_ACTIVE:
         return jsonify(ok=False), 401
     touch_presence(uid)
+    if role_of(profile) in (ROLE_STAFF, ROLE_ADMIN):
+        get_admin_client().rpc("team_duty", {"p_user":uid, "p_action":"refresh"}).execute()
     if role_of(profile) == ROLE_STAFF or is_main_admin(profile):
         maybe_assign_waiting()
     return jsonify(ok=True)

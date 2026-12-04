@@ -10,15 +10,14 @@
     <form method="POST" novalidate data-form>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-grid">
-            {{ field('asset_tag', 'Asset Tag', value=values.asset_tag, error=errors.asset_tag, placeholder='e.g. PC-LAB1-05', validate='tag', fmt='tag', maxlength=40, hint='Unique. It is printed on the QR label.') }}
-            {{ field('name', 'Name', value=values.name, error=errors.name, placeholder='e.g. Lab 1 desktop computer', validate='text', minlen=2, maxlength=80, fmt='sentence') }}
-        </div>
-        <div class="form-grid">
             {{ select_field('asset_type', 'Type', type_options, selected=values.asset_type, error=errors.asset_type, rule='selectreq', placeholder='Select a type') }}
             {{ select_field('status', 'Status', ASSET_STATUSES, selected=values.status, error=errors.status, rule='selectreq', placeholder='Select a status') }}
         </div>
-        {{ field('location', 'Location', value=values.location, error=errors.location, placeholder='e.g. Computer Lab 1, ELX Building', validate='', maxlength=80, fmt='sentence') }}
-        {{ textarea_field('notes', 'Notes (optional)', value=values.notes, error=errors.notes, validate='', minlen=0, maxlen=300, rows=3, fmt='sentenceml') }}
+        <div class="form-grid"><label>Building<select name="building">
+            <option value="">{{ editing.location or 'Choose building' }}</option>
+            {% for b in buildings %}<option {{ 'selected' if b == values.building }}>{{ b }}</option>{% endfor %}
+        </select></label><label>Computer lab<input name="lab" value="{{ values.lab }}" pattern="Com Lab [0-9]{1,2}" placeholder="Com Lab 1" maxlength="10"></label></div>
+        {{ textarea_field('notes', 'Note (optional)', value=values.notes or '', error=errors.notes, validate='', minlen=0, maxlen=25, rows=2) }}
         <div class="btn-row">
             <button type="submit" class="btn btn-primary">Save Equipment</button>
             <a class="btn btn-ghost" href="{{ url_for('assets.index') }}">Cancel</a>

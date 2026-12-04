@@ -40,7 +40,7 @@
     <nav class="tabs" aria-label="Filter by account type">
         <a class="tab {{ 'on' if not kind }}" href="{{ url_for('admin.users', status=status, q=q) }}">All types<small>{{ counts['ALL'] }}</small></a>
         {% for key, label in kinds %}
-            <a class="tab {{ 'on' if kind == key }}" href="{{ url_for('admin.users', status=status, q=q, kind=key) }}">{{ label }}<small>{{ kind_counts[key] }}</small></a>
+            <a class="tab {{ 'on' if kind == key }}" href="{{ url_for('admin.users', status=('ALL' if key in ('admin','it') else status), q=q, kind=key) }}">{{ label }}<small>{{ kind_counts[key] }}</small></a>
         {% endfor %}
     </nav>
 </div>
@@ -75,6 +75,7 @@
                 <td>{{ u.created_at|dday }}</td>
                 <td class="actions-cell">
                     <div class="user-actions">
+                        <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ 'View' if read_only_admin else 'Edit' }}</a>
                         {% if not read_only_admin %}
                         {% if u.awaiting_email %}
                             <span class="note">Not confirmed yet</span>
@@ -89,7 +90,6 @@
                             {{ row_actions(u, request.full_path.rstrip('?'), session.user_id) }}
                         {% endif %}
                         {% endif %}
-                        <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ 'View' if read_only_admin else 'Edit' }}</a>
                     </div>
                 </td>
             </tr>

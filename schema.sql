@@ -588,3 +588,70 @@ end $$;
 --     (If the app says a table is "not in the schema cache", this fixes it.)
 -- ---------------------------------------------------------------------
 notify pgrst, 'reload schema';
+
+alter table public.users add column if not exists on_break boolean not null default false, add column if not exists break_requested_at timestamptz;
+create unique index if not exists team_single_break on public.users ((true)) where on_break;
+alter table public.tickets add column if not exists resolution_photo text;
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values ('resolution-photos','resolution-photos',false,5242880,array['image/jpeg']) on conflict (id) do nothing;
+create table if not exists public.announcement_votes (
+ announcement_id bigint references public.announcements(announcement_id) on delete cascade,
+ user_id uuid references public.users(user_id) on delete cascade, helpful boolean not null,
+ primary key (announcement_id,user_id));
+alter table public.announcement_votes enable row level security;
+revoke all on public.announcement_votes from public,anon,authenticated;
+grant select,insert,update,delete on public.announcement_votes to service_role;
+create or replace function public.team_duty(p_user uuid,p_action text) returns text language plpgsql security invoker set search_path='' as $
+declare next_id uuid; result text;
+begin
+ perform pg_advisory_xact_lock(14276129);
+ if not exists(select 1 from public.users where user_id=p_user and role in ('ADMIN','STAFF') and status='ACTIVE') then raise exception 'Team account required'; end if;
+ update public.users set on_break=false, break_requested_at=null where (on_break or break_requested_at is not null) and (last_seen_at is null or last_seen_at < now()-interval '150 seconds' or status <> 'ACTIVE');
+ if p_action='break' then
+  update public.users set break_requested_at=coalesce(break_requested_at,clock_timestamp()) where user_id=p_user and not on_break;
+ elsif p_action in ('online','away') then
+  update public.users set is_available=(p_action='online'),on_break=false,break_requested_at=null where user_id=p_user;
+ elsif p_action <> 'refresh' then raise exception 'Invalid duty selection'; end if;
+ if not exists(select 1 from public.users where on_break) then
+  select user_id into next_id from public.users where break_requested_at is not null order by break_requested_at,user_id limit 1;
+  if next_id is not null and exists(select 1 from public.users where role in ('ADMIN','STAFF') and status='ACTIVE' and user_id<>next_id and is_available and last_seen_at>=now()-interval '150 seconds') then
+   update public.users set on_break=true, is_available=false,break_requested_at=null where user_id=next_id;
+  end if;
+ end if;
+ select case when on_break then 'On break' when break_requested_at is not null then 'Waiting for break' when is_available then 'Online' else 'Away' end into result from public.users where user_id=p_user;
+ return result;
+end; $;
+revoke all on function public.team_duty(uuid,text) from public,anon,authenticated;
+grant execute on function public.team_duty(uuid,text) to service_role;
+
+alter table public.notifications add column if not exists subject_user_id uuid references public.users(user_id) on delete set null;
+
+create or replace function public.assign_next_ticket(p_capacity integer) returns table(ticket_id bigint,ticket_number text,title text,requester_id uuid,staff_id uuid,staff_name text,priority text)
+language plpgsql security invoker set search_path='' as $
+declare t record; worker record;
+begin
+ perform pg_advisory_xact_lock(14276130);
+ select d.ticket_id,d.ticket_number,d.title,d.requester_id,d.category_id,d.priority into t from public.ticket_details d where d.status='OPEN' and d.assigned_staff_id is null order by d.queue_rank,d.created_at,d.ticket_id limit 1;
+ if not found then return; end if;
+ select u.user_id,u.full_name into worker from public.users u
+ cross join lateral (select coalesce(sum(case x.priority when 'URGENT' then 4 when 'HIGH' then 3 when 'NORMAL' then 2 else 1 end),0) weight from public.tickets x where x.assigned_staff_id=u.user_id and x.status in ('ASSIGNED','IN PROGRESS','ON HOLD')) workload
+ where u.role='STAFF' and u.status='ACTIVE' and u.is_available and not u.on_break and u.last_seen_at>=now()-interval '150 seconds' and workload.weight<p_capacity
+ order by exists(select 1 from public.staff_skills s where s.staff_id=u.user_id and s.category_id=t.category_id) desc, workload.weight,u.full_name,u.user_id limit 1;
+ if not found then return; end if;
+ update public.tickets x set assigned_staff_id=worker.user_id,status='ASSIGNED' where x.ticket_id=t.ticket_id and x.status='OPEN' and x.assigned_staff_id is null;
+ if found then return query select t.ticket_id::bigint,t.ticket_number::text,t.title::text,t.requester_id,worker.user_id,worker.full_name::text,t.priority::text; end if;
+end; $;
+revoke all on function public.assign_next_ticket(integer) from public,anon,authenticated;
+grant execute on function public.assign_next_ticket(integer) to service_role;
+
+insert into public.ticket_history(ticket_id,action,previous_status,new_status,notes)
+select t.ticket_id,'STATUS_CHANGE',t.status,'OPEN','Returned to the ICT Staff queue after administrator assignment ended.' from public.tickets t join public.users u on u.user_id=t.assigned_staff_id where u.role='ADMIN' and t.status in ('ASSIGNED','IN PROGRESS','ON HOLD');
+update public.tickets t set assigned_staff_id=null,status='OPEN' from public.users u where u.user_id=t.assigned_staff_id and u.role='ADMIN' and t.status in ('ASSIGNED','IN PROGRESS','ON HOLD');
+
+create or replace function public.check_staff_assignment() returns trigger language plpgsql security invoker set search_path='' as $$
+begin
+ if new.assigned_staff_id is not null and (tg_op='INSERT' or new.assigned_staff_id is distinct from old.assigned_staff_id) and not exists(select 1 from public.users u where u.user_id=new.assigned_staff_id and u.role='STAFF' and u.status='ACTIVE') then raise exception 'Select active ICT Staff'; end if;
+ if new.status='RESOLVED' and (tg_op='INSERT' or old.status is distinct from new.status) and (new.resolution_photo is null or new.resolution_photo !~ ('^'||new.ticket_id::text||'/[a-f0-9-]{36}[.]jpg$') or not exists(select 1 from storage.objects o where o.bucket_id='resolution-photos' and o.name=new.resolution_photo) or (tg_op='UPDATE' and new.resolution_photo is not distinct from old.resolution_photo)) then raise exception 'A new resolution photo is required'; end if;
+ return new;
+end; $$;
+drop trigger if exists check_staff_assignment on public.tickets;
+create trigger check_staff_assignment before insert or update of assigned_staff_id,status on public.tickets for each row execute function public.check_staff_assignment();

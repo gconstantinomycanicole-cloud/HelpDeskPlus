@@ -8,13 +8,41 @@
     {% if waiting %}{{ waiting }} ticket{{ 's are' if waiting != 1 else ' is' }} waiting in the queue.{% else %}No tickets are waiting in the queue.{% endif %}
 </div>
 
-<div class="panels">
+<section class="panel" style="margin-top:20px">
+    <h3>Team right now</h3>
+    <p class="lead" style="margin-bottom:14px">
+        <strong>Online now</strong> means the person has HelpDesk+ open on their screen (it checks in every minute). It turns off about 2 minutes after they close the page or leave the tab, and straight away when they log out.
+        Tickets are only handed out automatically to ICT Staff who are <strong>on duty</strong> and <strong>online</strong> while the office is open. Break requests are served in order when another team member is online and available.
+    </p>
+    {% if not main_admin_set %}
+    <div class="alert alert-info" role="status">No administrator uses the sender email (MAIL_FROM), so there is no protected main administrator yet.</div>
+    {% endif %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>Name</th><th>Role</th><th>Last seen</th><th>Status</th><th>Open tickets</th></tr></thead>
+            <tbody>
+            {% for p in team %}
+                <tr>
+                    <td>{{ p.name }}{% if p.main %} <small>Main administrator</small>{% endif %}</td>
+                    <td>{{ 'ICT Staff' if p.role == 'STAFF' else 'Administrator' }}</td>
+                    <td><span class="dot {{ 'dot-on' if p.online }}"></span>{{ p.seen }}</td>
+                    <td>{{ p.duty }}</td>
+                    <td>{{ p.open_tickets }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="5">No ICT Staff or administrators yet.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+<div class="office-sections">
     <section class="panel">
         <h3>Office hours</h3>
-        <p class="lead" style="margin-bottom:14px">The same hours apply to every technician. Tickets can always be submitted, at any hour.
+        <p class="lead" style="margin-bottom:14px">The same hours apply to all ICT Staff. Tickets can always be submitted, at any hour.
             Outside these hours they wait in the queue, and response times only count office hours.</p>
         {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
-        <form method="POST" novalidate>
+        {% if nav_user.role == "ADMIN" and not read_only_admin %}<form method="POST" novalidate>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="field {{ 'has-error' if errors.days }}">
                 <label>Working days</label>
@@ -28,12 +56,12 @@
             <div class="form-grid">
                 <div class="field {{ 'has-error' if errors.start }}">
                     <label for="start">Opens</label>
-                    <input type="time" id="start" name="start" value="{{ values.start }}">
+                    <select id="start" name="start">{% for minute in range(0,1440) if minute % 5 == 0 or '%02d:%02d'|format(minute//60, minute%60) == values.start %}{% set time = '%02d:%02d'|format(minute//60, minute%60) %}<option {{ 'selected' if time == values.start }}>{{ time }}</option>{% endfor %}</select>
                     <p class="error-text" role="alert">{{ errors.start }}</p>
                 </div>
                 <div class="field {{ 'has-error' if errors.end }}">
                     <label for="end">Closes</label>
-                    <input type="time" id="end" name="end" value="{{ values.end }}">
+                    <select id="end" name="end">{% for minute in range(0,1440) if minute % 5 == 0 or '%02d:%02d'|format(minute//60, minute%60) == values.end %}{% set time = '%02d:%02d'|format(minute//60, minute%60) %}<option {{ 'selected' if time == values.end }}>{{ time }}</option>{% endfor %}</select>
                     <p class="error-text" role="alert">{{ errors.end }}</p>
                 </div>
             </div>
@@ -45,7 +73,7 @@
             <div class="btn-row">
                 <button type="submit" class="btn btn-primary">Save office hours</button>
             </div>
-        </form>
+        </form>{% else %}<p>{{ office.summary }} ({{ tz }})</p>{% endif %}
     </section>
 
     <div class="stack-col">
@@ -57,18 +85,18 @@
                 {% for d, reason in closures %}
                 <dt>{{ d.strftime('%a, %b %d, %Y') }}</dt>
                 <dd>{{ reason or 'Closed' }}
-                    <form method="POST" action="{{ url_for('admin.closure_delete', day=d.isoformat()) }}" class="inline-form"
+                    {% if nav_user.role == "ADMIN" and not read_only_admin %}<form method="POST" action="{{ url_for('admin.closure_delete', day=d.isoformat()) }}" class="inline-form"
                           data-confirm="Remove this closed day?">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-sm btn-ghost">Remove</button>
-                    </form>
+                    </form>{% endif %}
                 </dd>
                 {% endfor %}
             </dl>
             {% else %}
             <p class="hint">No closed days are set.</p>
             {% endif %}
-            <form method="POST" action="{{ url_for('admin.closure_add') }}" novalidate style="margin-top:16px">
+            {% if nav_user.role == "ADMIN" and not read_only_admin %}<form method="POST" action="{{ url_for('admin.closure_add') }}" novalidate style="margin-top:16px">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="field">
                     <label for="closure_date">Date</label>
@@ -76,49 +104,22 @@
                 </div>
                 <div class="field">
                     <label for="reason">Reason (optional)</label>
-                    <input type="text" id="reason" name="reason" maxlength="80" placeholder="e.g. Independence Day">
+                    <input type="text" data-format="closure" id="reason" name="reason" maxlength="80" placeholder="e.g. Independence Day">
                 </div>
                 <button type="submit" class="btn btn-ghost">Add closed day</button>
-            </form>
+            </form>{% endif %}
         </section>
     </div>
 </div>
 
-<section class="panel" style="margin-top:20px">
-    <h3>Team right now</h3>
-    <p class="lead" style="margin-bottom:14px">
-        <strong>Online now</strong> means the person has HelpDesk+ open on their screen (it checks in every minute). It turns off about 2 minutes after they close the page or leave the tab, and straight away when they log out.
-        Tickets are only handed out automatically to technicians who are <strong>on duty</strong> and <strong>online</strong> while the office is open. Administrators receive a ticket only when no technician can.
-    </p>
-    {% if not main_admin_set %}
-    <div class="alert alert-info" role="status">No administrator uses the sender email (MAIL_FROM), so there is no protected main administrator yet.</div>
-    {% endif %}
-    <div class="table-wrap">
-        <table class="table">
-            <thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Duty</th><th>Open tickets</th></tr></thead>
-            <tbody>
-            {% for p in team %}
-                <tr>
-                    <td>{{ p.name }}{% if p.main %} <small>Main administrator</small>{% endif %}</td>
-                    <td>{{ 'ICT Staff' if p.role == 'STAFF' else 'Administrator' }}</td>
-                    <td><span class="dot {{ 'dot-on' if p.online }}"></span>{{ p.seen }}</td>
-                    <td>{{ p.duty }}</td>
-                    <td>{{ p.open_tickets }}</td>
-                </tr>
-            {% else %}
-                <tr><td colspan="5">No technicians or administrators yet.</td></tr>
-            {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</section>
+
 
 <section class="panel" style="margin-top:20px">
     <h3>How tickets are handled</h3>
     <dl>
         <dt>Always open</dt><dd>Tickets are accepted at any hour and saved with the time they arrived.</dd>
         <dt>Queue order</dt><dd>Urgent first, then High, Normal and Low. Within the same priority the oldest comes first. A ticket that waits past its response target moves up one step.</dd>
-        <dt>Who gets it</dt><dd>A technician who handles that kind of problem, is on duty, is online now and has the lightest workload (urgent tickets weigh more). If none, an online administrator. If nobody, the ticket waits and is assigned as soon as someone is available.</dd>
+        <dt>Who gets it</dt><dd>An ICT Staff member who handles that kind of problem, is on duty, is online now and has the lightest workload (urgent tickets weigh more). Administrators can assign waiting urgent tickets to ICT Staff. If nobody, the ticket waits and is assigned as soon as someone is available.</dd>
         <dt>Deadlines</dt><dd>Response and resolve times count office hours only, so a ticket sent on Friday evening is due on Monday.</dd>
         <dt>Urgent tickets</dt><dd>When an urgent ticket cannot be taken, every administrator is notified by email and in the system.</dd>
     </dl>

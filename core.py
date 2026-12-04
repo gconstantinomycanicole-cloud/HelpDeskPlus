@@ -70,7 +70,7 @@ STATUS_MESSAGES = {
 PROFILE_COLUMNS = (
     "user_id, full_name, first_name, middle_name, surname, username, email, "
     "role, status, user_type, id_number, department, year_level, "
-    "created_at, last_login_at, is_available, consent_at, deleted_at, deleted_via, previous_status, session_version, last_seen_at, "
+    "created_at, last_login_at, is_available, consent_at, deleted_at, deleted_via, previous_status, session_version, on_break, break_requested_at, last_seen_at, "
     "email_confirmed_at, admin_notified_at"
 )
 
@@ -218,6 +218,8 @@ def parse_affiliation(form, user_type, errors):
     def check_id(key, label):
         if not vals[key]:
             errors[key] = f"Please enter your {label}."
+        elif key == "employee_id" and (vals[key].startswith("-") or vals[key].endswith("-")):
+            errors[key] = "An employee ID must start and end with a letter or number."
         elif not ID_RE.match(vals[key]):
             errors[key] = "3-20 characters: letters, numbers and hyphens only."
         elif not re.search(r"[0-9]", vals[key]):
@@ -489,7 +491,7 @@ def login_required(view):
         g.profile = profile
         session["role"] = role_of(profile)
         if is_read_only_admin(profile) and request.method not in ("GET", "HEAD", "OPTIONS"):
-            if request.endpoint not in ("account.password", "account.read_all"):
+            if request.endpoint not in ("account.password", "account.read_all", "account.availability", "admin.announcement_vote", "kb.vote"):
                 abort(403)
         touch_presence(profile["user_id"])
         if role_of(profile) == ROLE_STAFF or is_main_admin(profile):
@@ -1006,7 +1008,7 @@ def add_notification(user_id, title, message, ticket_id=None):
         current_app.logger.exception("Could not save notification")
 
 
-def notify_roles(roles, title, message, ticket_id=None, exclude=None):
+def notify_roles(roles, title, message, ticket_id=None, exclude=None, subject_user_id=None):
     """In-app notification for every active user holding one of the roles."""
     try:
         users = (
@@ -1014,7 +1016,7 @@ def notify_roles(roles, title, message, ticket_id=None, exclude=None):
             .eq("status", STATUS_ACTIVE).in_("role", list(roles)).execute()
         ).data or []
         rows = [
-            {"user_id": u["user_id"], "ticket_id": ticket_id,
+            {"user_id": u["user_id"], "ticket_id": ticket_id, "subject_user_id": subject_user_id,
              "title": title, "message": message}
             for u in users if u["user_id"] != exclude
         ]
@@ -1104,6 +1106,7 @@ def list_categories(active_only=True):
     if active_only:
         query = query.eq("is_active", True)
     rows = query.order("category_name").execute().data or []
+    rows.sort(key=lambda c: c["category_name"].lower().startswith("other"))
     cache_set(key, rows)
     return [dict(c) for c in rows]
 
@@ -1345,83 +1348,19 @@ def last_seen_text(row):
 
 
 # ---- who receives tickets ------------------------------------------ #
-def assignable_people():
-    """People who may receive tickets automatically RIGHT NOW: the office is open and they are
-    online. ICT staff must also be switched to on duty. Admins are only a fallback."""
-    empty = {"staff": [], "admins": [], "skills": {}, "loads": {}}
-    if not is_open_at():
-        return empty
-    admin = get_admin_client()
-    people = (
-        admin.table("users").select("user_id, full_name, email, role, is_available, last_seen_at")
-        .in_("role", [ROLE_STAFF, ROLE_ADMIN]).eq("status", STATUS_ACTIVE).execute()
-    ).data or []
-    online = [p for p in people if is_online(p)]
-    staff = [p for p in online if p["role"] == ROLE_STAFF and p.get("is_available", True)]
-    admins = [p for p in online if is_main_admin(p)]
-    ids = [p["user_id"] for p in staff + admins]
-    if not ids:
-        return empty
-    skills = {}
-    if staff:
-        rows = (
-            admin.table("staff_skills").select("staff_id, category_id")
-            .in_("staff_id", [p["user_id"] for p in staff]).execute()
-        ).data or []
-        for r in rows:
-            skills.setdefault(r["staff_id"], set()).add(r["category_id"])
-    loads = {}
-    busy = (
-        admin.table("tickets").select("assigned_staff_id, priority").in_("assigned_staff_id", ids)
-        .in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"]).limit(5000).execute()
-    ).data or []
-    for r in busy:
-        loads[r["assigned_staff_id"]] = loads.get(r["assigned_staff_id"], 0) + PRIORITY_WEIGHT.get(r["priority"], 2)
-    return {"staff": staff, "admins": admins, "skills": skills, "loads": loads}
-
-
-def choose_assignee(category_id, pool):
-    """Skilled technician first, then any technician on duty, then an online admin.
-    Within the group: the lightest workload (urgent tickets weigh more)."""
-    staff = pool["staff"]
-    skilled = [s for s in staff if category_id in pool["skills"].get(s["user_id"], set())]
-    candidates = skilled or staff or pool["admins"]
-    if not candidates:
-        return None
-    return min(candidates, key=lambda p: (pool["loads"].get(p["user_id"], 0), p.get("full_name") or ""))
-
-
-def pick_technician(category_id):
-    """Who should get a new ticket right now? A user row, or None (the ticket then waits in the queue)."""
-    return choose_assignee(int(category_id), assignable_people())
-
-
 def assign_waiting_tickets(limit=30):
     """Give tickets that are waiting in the queue to whoever can take them now, most urgent first."""
     if not setting_on("auto_assign") or not is_open_at():
         return 0
     admin = get_admin_client()
-    waiting = (
-        admin.table("ticket_details")
-        .select("ticket_id, ticket_number, title, priority, category_id, requester_id")
-        .eq("status", "OPEN").is_("assigned_staff_id", "null")
-        .order("queue_rank").order("created_at").limit(limit).execute()
-    ).data or []
-    if not waiting:
-        return 0
-    pool = assignable_people()
+    capacity = max(1, int(os.getenv("STAFF_WORKLOAD_LIMIT", "12")))
     count = 0
-    for t in waiting:
-        who = choose_assignee(t["category_id"], pool)
-        if not who:
+    for _ in range(limit):
+        rows = admin.rpc("assign_next_ticket", {"p_capacity": capacity}).execute().data
+        if not rows:
             break
-        done = (
-            admin.table("tickets").update({"assigned_staff_id": who["user_id"], "status": "ASSIGNED"})
-            .eq("ticket_id", t["ticket_id"]).is_("assigned_staff_id", "null").eq("status", "OPEN").execute()
-        )
-        if not done.data:
-            continue                      # someone else took it a moment ago
-        pool["loads"][who["user_id"]] = pool["loads"].get(who["user_id"], 0) + PRIORITY_WEIGHT.get(t["priority"], 2)
+        t = rows[0]
+        who = {"user_id": t["staff_id"], "full_name": t["staff_name"]}
         record_history(t["ticket_id"], None, "ASSIGNED", "OPEN", "ASSIGNED",
                        f"Assigned to {who['full_name']} from the waiting queue (on duty and online)")
         notify_user(who["user_id"], f"Ticket {t['ticket_number']} assigned to you",
@@ -1499,7 +1438,7 @@ def announce_registration(user_id):
         return False                       # another request announced it a moment ago
     label = USER_TYPES.get((p.get("user_type") or "").upper(), "User")
     notify_roles([ROLE_ADMIN], "New registration waiting for approval",
-                 f"{p['full_name']} ({label}) confirmed their email and is waiting for approval.")
+                 f"{p['full_name']} ({label}) confirmed their email and is waiting for approval.", subject_user_id=user_id)
     cache_drop("dash:")
     return True
 

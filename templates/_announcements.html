@@ -2,5 +2,9 @@
 <div class="banner banner-{{ a.severity|lower }}" role="status">
     <strong>{{ a.title }}</strong>
     <span>{{ a.message }}</span>
+    <form class="actions" method="post" data-personal-feedback action="{{ url_for('admin.announcement_vote', announcement_id=a.announcement_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+        <span>Was this helpful?</span><button class="btn btn-sm" name="helpful" value="yes">Yes</button><button class="btn btn-sm" name="helpful" value="no">No</button>
+    </form>
 </div>
 {% endfor %}

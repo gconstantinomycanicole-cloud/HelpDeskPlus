@@ -2,6 +2,7 @@
    password guide, Show/Hide, Enter-to-next-field, Clear button, focus. */
 (() => {
   document.querySelectorAll('[data-view-only] form[method="post" i]').forEach((form) => {
+    if (form.hasAttribute("data-personal-feedback")) return;
     for (const control of form.elements) control.disabled = true;
     form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((button) => {
       button.hidden = true;
@@ -47,6 +48,9 @@
       const clean = v.replace(/[^A-Za-z0-9._]/g, '');
       return clean;
     },
+    letters: (v) => v.replace(/[^a-z]/gi, ''),
+    closure: (v) => v.replace(/^[^\p{L}]+/u, '').replace(/^\p{L}/u, c => c.toUpperCase()),
+    category: (v) => v.replace(/[^a-zA-Z /]/g, '').trimStart().replace(/(^|[ /])([a-z])/g, (_, sep, c) => sep + c.toUpperCase()),
     gmail: (v) => v.trimStart(),
     affiliation: (v) => titlePhrase(v.trimStart().normalize('NFC').replace(/[^\p{L} ]/gu, '')),
     password: (v) => v.replace(/\s/gu, ''),
@@ -100,6 +104,13 @@
     el.addEventListener('blur', () => { el.value = fmt(el.value).trim(); });
   });
 
+  document.querySelectorAll('[name="employee_id"]').forEach(el => {
+    el.addEventListener('input', () => { el.value = el.value.replace(/^-+/, ''); });
+    el.addEventListener('blur', () => { el.value = el.value.replace(/-+$/, ''); });
+  });
+  document.querySelectorAll('[data-staff-names] input[data-format="name"]').forEach(el => {
+    el.addEventListener('input', () => { el.value = el.value.replace(/[^\p{L} ]/gu, ''); });
+  });
   /* ---------- Password guide ---------- */
   const PW_RULES = {
     length: (v) => v.length >= 8 && v.length <= 64 && !/\s/u.test(v),
@@ -179,7 +190,7 @@
     yearlevel: (v) => (v ? '' : 'Select your year level.'),
     tag: (v) => (/^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/.test(v.trim()) ? '' : 'Use 2-40 characters: letters, numbers and - . _ only.'),
     outage: (v) => (/^\d+$/.test(v.trim()) && +v >= 2 && +v <= 50 ? '' : 'Enter a number from 2 to 50.'),
-    deletetext: (v) => (v.trim().toUpperCase() === 'DELETE' ? '' : 'Type the word DELETE to confirm.'),
+    deletetext: (v) => (v === 'DELETE' ? '' : 'Type the word DELETE to confirm.'),
     selectreq: (v, el) => (v ? '' : `Please select a ${labelOf(el)}.`),
     text: (v, el) => {
       const t = v.trim();
@@ -208,6 +219,9 @@
       if (!v) return 'Please enter your email address.';
       return EMAIL.test(v) ? '' : 'Enter a valid email address.';
     },
+    letters: (v) => v.replace(/[^a-z]/gi, ''),
+    closure: (v) => v.replace(/^[^\p{L}]+/u, '').replace(/^\p{L}/u, c => c.toUpperCase()),
+    category: (v) => v.replace(/[^a-zA-Z /]/g, '').trimStart().replace(/(^|[ /])([a-z])/g, (_, sep, c) => sep + c.toUpperCase()),
     gmail: (v) => GMAIL.test(v.trim()) ? '' : 'Enter a valid Gmail address, e.g. name@gmail.com.',
     otp: (v) => /^[0-9]{6}$/.test(v.trim()) ? '' : 'Enter the six-digit code.',
     newpassword: (v) => {

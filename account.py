@@ -3,7 +3,7 @@ import re
 import threading
 
 from flask import (
-    Blueprint, current_app, flash, g, redirect, render_template, request,
+    Blueprint, abort, current_app, flash, g, redirect, render_template, request,
     session, url_for,
 )
 
@@ -216,7 +216,7 @@ def read_all():
 @login_required
 def open_notification(notification_id):
     rows = (
-        db().table("notifications").select("notification_id, ticket_id")
+        db().table("notifications").select("notification_id, ticket_id, subject_user_id")
         .eq("notification_id", notification_id)
         .eq("user_id", g.profile["user_id"]).limit(1).execute()
     ).data or []
@@ -227,25 +227,28 @@ def open_notification(notification_id):
     drop_unread(g.profile["user_id"])
     if rows[0].get("ticket_id"):
         return redirect(url_for("tickets.detail", ticket_id=rows[0]["ticket_id"]))
-    return redirect(url_for("account.notifications"))
+    if role_of(g.profile) == ROLE_ADMIN:
+        if rows[0].get("subject_user_id"):
+            return redirect(url_for("admin.user_edit", user_id=rows[0]["subject_user_id"]))
+        return redirect(url_for("admin.users", status="PENDING"))
+    return redirect(url_for("account.profile"))
 
 
 # ------------------------------------------------------------------ #
 #  ICT staff: on duty / away (away = no automatic assignments)        #
 # ------------------------------------------------------------------ #
 @bp.route("/account/availability", methods=["POST"])
-@role_required(ROLE_STAFF)
+@role_required(ROLE_STAFF, ROLE_ADMIN)
 @guarded
 def availability():
-    now_available = not bool(g.profile.get("is_available", True))
-    db().table("users").update({"is_available": now_available}).eq("user_id", g.profile["user_id"]).execute()
+    action = request.form.get("duty")
+    if action not in ("online", "away", "break"):
+        abort(400)
+    result = db().rpc("team_duty", {"p_user":g.profile["user_id"], "p_action":action}).execute()
     drop_profile(g.profile["user_id"])
-    if now_available:
-        maybe_assign_waiting(force=True)          # waiting tickets can be given to you right away
-        flash(f"You are on duty. Tickets are assigned to you while the office is open "
-              f"({office_summary()}) and you are signed in.", "success")
-    else:
-        flash("You are away. New tickets will not be assigned to you automatically.", "success")
+    flash(result.data, "success")
+    if action == "online":
+        maybe_assign_waiting(force=True)
     return redirect(safe_next(request.form.get("next"), url_for("dashboard")))
 
 
@@ -265,7 +268,7 @@ def delete_account():
     if role == ROLE_ADMIN:
         flash("Administrator accounts must be removed by another administrator.", "error")
         return back
-    if request.form.get("confirm_text", "").strip().upper() != "DELETE":
+    if request.form.get("confirm_text", "") != "DELETE":
         flash("Type DELETE in the box to confirm.", "error")
         return back
     key = f"delacct:{uid}"

@@ -12,7 +12,7 @@
     <form method="POST" novalidate data-form>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        {{ name_fields(values, errors) }}
+        <div data-staff-names>{{ name_fields(values, errors) }}</div>
 
         {{ field('employee_id', 'Employee ID', value=values.employee_id, error=errors.employee_id,
                  placeholder='e.g. EMP-001', validate='idnumber', fmt='id', maxlength=20) }}

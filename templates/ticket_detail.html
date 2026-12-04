@@ -29,6 +29,7 @@
             <p class="prewrap">{{ t.description }}</p>
         </section>
 
+        {% if has_photo %}<a href="{{ url_for('tickets.resolution_photo', ticket_id=t.ticket_id) }}" target="_blank" rel="noopener">View resolution photo</a>{% endif %}
         {% if t.resolution_notes %}
         <section class="panel">
             <h3>How it was resolved</h3>
@@ -120,11 +121,11 @@
 
         {% if role == 'ADMIN' and staff and not read_only_admin %}
         <section class="panel">
-            <h3>Assign technician</h3>
+            <h3>Assign ICT Staff</h3>
             <form method="POST" action="{{ url_for('tickets.assign', ticket_id=t.ticket_id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="field">
-                    <label for="staff_id">Technician</label>
+                    <label for="staff_id">ICT Staff</label>
                     <select id="staff_id" name="staff_id">
                         <option value="">Choose...</option>
                         {% for s in staff %}<option value="{{ s.user_id }}" {{ 'selected' if s.user_id == t.assigned_staff_id }}>{{ s.full_name }}</option>{% endfor %}
@@ -138,7 +139,7 @@
         {% if can_update and not read_only_admin %}
         <section class="panel">
             <h3>Update ticket</h3>
-            <form method="POST" action="{{ url_for('tickets.update_status', ticket_id=t.ticket_id) }}">
+            <form method="POST" enctype="multipart/form-data" action="{{ url_for('tickets.update_status', ticket_id=t.ticket_id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="field">
                     <label for="status">Status</label>
@@ -154,6 +155,7 @@
                     </select>
                 </div>
                 <div class="field">
+                    <label for="photo">Resolution photo (required to resolve)</label><input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp">
                     <label for="notes">Notes</label>
                     <div class="chips" aria-label="Suggested notes">
                         {% for q in quick_notes %}<button type="button" class="chip" data-quick="{{ q }}" data-target="notes">{{ q }}</button>{% endfor %}

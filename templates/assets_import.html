@@ -1,22 +1,22 @@
 {% extends "app_base.html" %}
-{% block title %}Add many{% endblock %}
-{% block page_title %}Equipment{% endblock %}
+{% block title %}Add equipment{% endblock %}
+{% block page_title %}Add equipment{% endblock %}
+{% macro equipment_row(row) %}
+<div class="equipment-row">
+    <label>Equipment type<select required name="asset_type"><option value="">Choose type</option>{% for t in types %}<option {{ 'selected' if t == row.asset_type }}>{{ t }}</option>{% endfor %}</select></label>
+    <label>Building<select required name="building"><option value="">Choose building</option>{% for b in buildings %}<option {{ 'selected' if b == row.building }}>{{ b }}</option>{% endfor %}</select></label>
+    <label>Computer lab<input name="lab" required pattern="Com Lab [0-9]{1,2}" maxlength="10" placeholder="Com Lab 1" title="Use Com Lab followed by a space and one or two digits" value="{{ row.lab }}"></label>
+    <label>Note (optional)<input name="notes" maxlength="25" value="{{ row.notes }}"></label>
+    <button type="button" class="btn btn-ghost" data-remove-row>Remove</button>
+</div>
+{% endmacro %}
 {% block page %}
-<section class="panel form-panel-wide">
-    <h3>Add many pieces of equipment</h3>
-    <p class="lead">Paste one item per line: <code>TAG, Name, Type, Location</code>. Type and location are optional. Types: {{ ASSET_TYPES_LIST|join(', ') }}.</p>
-    {% if report %}
-    <div class="alert {{ 'alert-success' if report.added else 'alert-error' }}">{{ report.added }} added.{% if report.problems %} Some lines were skipped:{% endif %}
-        {% if report.problems %}<ul>{% for p in report.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% if report.more %}<p>...and {{ report.more }} more.</p>{% endif %}{% endif %}</div>
-    {% endif %}
-    <form method="POST" novalidate>
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="field {{ 'has-error' if errors.lines }}">
-            <label for="lines">Equipment list</label>
-            <textarea id="lines" name="lines" rows="10" placeholder="PC-LAB1-01, Lab 1 desktop, Computer, Computer Lab 1&#10;PRN-REG-01, Registrar printer, Printer, Registrar's Office">{{ text }}</textarea>
-            <p class="error-text" role="alert">{{ errors.lines }}</p>
-        </div>
-        <div class="btn-row"><button type="submit" class="btn btn-primary">Add equipment</button><a class="btn btn-ghost" href="{{ url_for('assets.index') }}">Back</a></div>
-    </form>
-</section>
+<section class="panel">
+<p>Each row creates one asset tag and QR label.</p>
+{% if error %}<p class="alert alert-error">{{ error }}</p>{% endif %}
+<form method="post" id="equipment-entry"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div id="equipment-rows">{% for row in rows %}{{ equipment_row(row) }}{% endfor %}</div>
+<template id="equipment-row">{{ equipment_row({}) }}</template>
+<div class="btn-row"><button type="button" class="btn btn-ghost" id="add-equipment-row">Add row</button><button class="btn btn-primary">Save equipment</button></div>
+</form></section>
 {% endblock %}

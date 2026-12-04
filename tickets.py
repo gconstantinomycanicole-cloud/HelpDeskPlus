@@ -1,4 +1,8 @@
 """Tickets: submit, list, queue, smart assignment, update, comment, close, reopen."""
+import io
+import uuid
+from PIL import Image, ImageOps, UnidentifiedImageError
+from flask import send_file
 from datetime import datetime, timedelta, timezone
 
 from flask import (
@@ -99,11 +103,6 @@ def require_ticket(ticket_id):
 def allowed_statuses(role, ticket, uid):
     """Statuses the current user may move this ticket to."""
     status, assigned = ticket["status"], ticket["assigned_staff_id"]
-    if role == ROLE_ADMIN:
-        options = [s for s in TICKET_STATUSES if s != status]
-        if not assigned:                      # needs a technician first
-            options = [s for s in options if s in ("OPEN", "CLOSED")]
-        return options
     if role == ROLE_STAFF and assigned == uid:
         return {
             "ASSIGNED": ["IN PROGRESS", "ON HOLD", "RESOLVED"],
@@ -204,7 +203,7 @@ def render_list(scope, heading, subtitle, default_assign="all"):
     else:
         # most urgent first (a ticket that waited past its response target moves up),
         # then the earliest deadline, then the oldest ticket
-        query = query.order("queue_rank").order("due_at").order("created_at")
+        query = query.order("queue_rank").order("created_at").order("ticket_id")
 
     offset = (f["page"] - 1) * PAGE_SIZE
     result = query.range(offset, offset + PAGE_SIZE - 1).execute()
@@ -243,7 +242,7 @@ def queue():
 
 
 @bp.route("/assigned")
-@role_required(ROLE_STAFF, ROLE_ADMIN)
+@role_required(ROLE_STAFF)
 def assigned():
     return render_list("assigned", "Assigned Tickets", "Tickets assigned to you.", "all")
 
@@ -299,7 +298,7 @@ def check_outage(row):
             notify_roles(
                 [ROLE_ADMIN, ROLE_STAFF], "Possible outage",
                 f"{threshold} people reported the same kind of problem at "
-                f"{row['location']} in the last 24 hours. Please check it.",
+                f"{row['location']} in the last 24 hours. Open this ticket to assign ICT Staff.",
                 row["ticket_id"],
             )
     except Exception:
@@ -328,19 +327,10 @@ def create_ticket(requester_id, created_by, source, values, asset):
 
     assigned_to = None
     try:
-        if setting_on("auto_assign"):
-            tech = pick_technician(int(values["category_id"]))
-            if tech:
-                db().table("tickets").update(
-                    {"assigned_staff_id": tech["user_id"], "status": "ASSIGNED"}
-                ).eq("ticket_id", ticket_id).execute()
-                record_history(ticket_id, None, "ASSIGNED", "OPEN", "ASSIGNED",
-                               f"Automatically assigned to {tech['full_name']} "
-                               f"(on duty, online and least busy)")
-                notify_user(tech["user_id"], f"Ticket {number} assigned to you",
-                            f"\"{values['title']}\" ({PRIORITIES[values['priority']]} priority) "
-                            f"was assigned to you automatically.", ticket_id)
-                assigned_to = tech
+        assign_waiting_tickets()
+        assigned = db().table("tickets").select("assigned_staff_id").eq("ticket_id", ticket_id).single().execute().data
+        if assigned.get("assigned_staff_id"):
+            assigned_to = load_profile(assigned["assigned_staff_id"])
     except Exception:
         current_app.logger.exception("Automatic assignment failed")
 
@@ -361,7 +351,7 @@ def create_ticket(requester_id, created_by, source, values, asset):
         if values["priority"] == "URGENT":
             alert_admins(f"Urgent ticket {number} is waiting",
                          f"\"{values['title']}\" is urgent and no technician could take it "
-                         f"{'(office closed)' if after_hours else '(none on duty and online)'}. Please check it.",
+                         f"{'(office closed)' if after_hours else '(ICT Staff unavailable or at capacity)'}. Open this ticket to assign ICT Staff.",
                          ticket_id)
     msg = f"We received your ticket \"{values['title']}\"."
     if assigned_to:
@@ -429,7 +419,7 @@ def new_ticket():
 
 
 @bp.route("/tickets/log", methods=["GET", "POST"])
-@role_required(ROLE_STAFF, ROLE_ADMIN)
+@role_required(ROLE_STAFF)
 def log_ticket():
     """Staff / admin log a ticket for someone who walked in or phoned."""
     categories = list_categories()
@@ -494,7 +484,7 @@ def similar():
 
 
 @bp.route("/scan")
-@login_required
+@role_required(ROLE_STAFF, ROLE_REQUESTER)
 def scan_page():
     """Built-in camera scanner for the QR labels (see static/js/scan.js)."""
     tag = request.args.get("tag", "").strip()
@@ -548,19 +538,16 @@ def detail(ticket_id):
     )
     people = names_for([h["updated_by"] for h in history] + [c["author_id"] for c in comments])
     status_options = allowed_statuses(role, ticket, uid)
-    if role == ROLE_ADMIN and not closed and not any(s_["user_id"] == uid for s_ in staff):
-        staff.append({"user_id": uid, "full_name": g.profile.get("full_name") or "Me",
-                      "username": g.profile.get("username")})
-
     answered = hours_between(ticket["created_at"], ticket.get("first_response_at"))
     return render_template(
         "ticket_detail.html", t=ticket, history=history, comments=comments,
         people=people, role=role, is_team=is_team, status_options=status_options,
-        can_accept=is_team and ticket["status"] == "OPEN" and not ticket["assigned_staff_id"],
+        can_accept=role == ROLE_STAFF and not g.profile.get("on_break") and ticket["status"] == "OPEN" and not ticket["assigned_staff_id"],
         can_update=bool(status_options) or (
-            is_team and not closed and (role == ROLE_ADMIN or ticket["assigned_staff_id"] == uid)),
+            role == ROLE_STAFF and not closed and ticket["assigned_staff_id"] == uid),
         can_comment=not (role == ROLE_REQUESTER and closed),
         can_confirm=role == ROLE_REQUESTER and ticket["status"] == "RESOLVED",
+        has_photo=bool((db().table("tickets").select("resolution_photo").eq("ticket_id",ticket_id).single().execute().data or {}).get("resolution_photo")),
         staff=staff, action_labels=ACTION_LABELS,
         quick_replies=QUICK_REPLIES.get(role, []), quick_notes=QUICK_NOTES,
         answered_in=fmt_hours(answered) if answered is not None else None,
@@ -571,11 +558,14 @@ def detail(ticket_id):
 #  Actions (all POST)                                                #
 # ------------------------------------------------------------------ #
 @bp.route("/ticket/<int:ticket_id>/accept", methods=["POST"])
-@role_required(ROLE_STAFF, ROLE_ADMIN)
+@role_required(ROLE_STAFF)
 @guarded
 def accept(ticket_id):
     ticket = require_ticket(ticket_id)
     uid = g.profile["user_id"]
+    if g.profile.get("on_break"):
+        flash("End your break before accepting tickets.", "error")
+        return back(ticket_id)
     if ticket["status"] != "OPEN" or ticket["assigned_staff_id"]:
         flash("This ticket has already been taken.", "error")
         return back(ticket_id)
@@ -605,7 +595,6 @@ def assign(ticket_id):
     uid = g.profile["user_id"]
     staff_id = request.form.get("staff_id", "")
     valid = {s["user_id"]: s for s in list_staff()}
-    valid[uid] = {"user_id": uid, "full_name": actor_name()}
     if ticket["status"] == "CLOSED":
         flash("A closed ticket cannot be assigned.", "error")
         return back(ticket_id)
@@ -637,7 +626,7 @@ def assign(ticket_id):
 
 
 @bp.route("/ticket/<int:ticket_id>/status", methods=["POST"])
-@role_required(ROLE_STAFF, ROLE_ADMIN)
+@role_required(ROLE_STAFF)
 @guarded
 def update_status(ticket_id):
     ticket = require_ticket(ticket_id)
@@ -683,6 +672,23 @@ def update_status(ticket_id):
     if status_changed:
         updates["status"] = new_status
         if new_status == "RESOLVED":
+            upload = request.files.get("photo")
+            if not upload:
+                flash("Attach a resolution photo.", "error")
+                return back(ticket_id)
+            try:
+                with Image.open(upload.stream) as image:
+                    if image.format not in ("JPEG", "PNG", "WEBP") or image.width * image.height > 24000000:
+                        raise ValueError
+                    image.thumbnail((1800, 1800))
+                    photo = io.BytesIO()
+                    ImageOps.exif_transpose(image).convert("RGB").save(photo, "JPEG", quality=84)
+            except (ValueError, OSError, Image.DecompressionBombError):
+                flash("Choose a valid JPEG, PNG or WebP photo up to 24 megapixels.", "error")
+                return back(ticket_id)
+            photo_key = f"{ticket_id}/{uuid.uuid4()}.jpg"
+            db().storage.from_("resolution-photos").upload(photo_key, photo.getvalue(), {"content-type":"image/jpeg"})
+            updates["resolution_photo"] = photo_key
             updates["resolution_notes"] = notes
         if ticket["status"] == "ON HOLD" and new_status in ("IN PROGRESS", "ASSIGNED"):
             moved = hold_extension(ticket)
@@ -693,7 +699,13 @@ def update_status(ticket_id):
         created = parse_ts(ticket["created_at"])
         if created:
             updates["due_at"] = (created + timedelta(hours=sla_hours(priority))).isoformat()
-    db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
+    result = (db().table("tickets").update(updates).eq("ticket_id", ticket_id)
+              .eq("status", ticket["status"]).eq("assigned_staff_id", uid).execute())
+    if not result.data:
+        if updates.get("resolution_photo"):
+            db().storage.from_("resolution-photos").remove([updates["resolution_photo"]])
+        flash("The ticket changed. Review its latest status before saving.", "error")
+        return back(ticket_id)
 
     if status_changed:
         record_history(ticket_id, uid, "STATUS_CHANGE", ticket["status"], new_status, notes or None)
@@ -834,3 +846,15 @@ def reopen(ticket_id):
         notify_roles([ROLE_STAFF, ROLE_ADMIN], f"Ticket {ticket['ticket_number']} re-opened", text, ticket_id)
     flash("Your ticket was re-opened.", "success")
     return back(ticket_id)
+
+@bp.get("/ticket/<int:ticket_id>/resolution-photo")
+@login_required
+def resolution_photo(ticket_id):
+    require_ticket(ticket_id)
+    row = db().table("tickets").select("resolution_photo").eq("ticket_id", ticket_id).single().execute().data
+    if not row or not re.fullmatch(rf"{ticket_id}/[a-f0-9-]{{36}}\.jpg", row.get("resolution_photo") or ""):
+        abort(404)
+    data = db().storage.from_("resolution-photos").download(row["resolution_photo"])
+    response = send_file(io.BytesIO(data), mimetype="image/jpeg")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response

@@ -45,7 +45,7 @@
         <section class="panel danger-zone">
             <h3>Delete my account</h3>
             {% if role == 'ADMIN' %}
-                <p class="lead" style="margin:0">Administrator accounts must be removed by another administrator.</p>
+                <p class="lead" style="margin:0">{{ 'This account is protected and cannot be deleted.' if is_main_admin(g.profile) else 'Administrator accounts must be removed by another administrator.' }}</p>
             {% else %}
                 <p class="lead" style="margin-bottom:14px">Deleting your account signs you out. You have 30 days to log in and request restoration. An administrator must approve your request. Close any unfinished tickets first.</p>
                 <form method="POST" action="{{ url_for('account.delete_account') }}" novalidate data-form data-no-autofocus
@@ -53,7 +53,7 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     {{ field('delete_password', 'Your password', type='password', name='current_password',
                              placeholder='Enter your password', autocomplete='current-password', validate='required', password=true) }}
-                    {{ field('confirm_text', 'Type DELETE to confirm', placeholder='DELETE', validate='deletetext', autocomplete='off') }}
+                    {{ field('confirm_text', 'Type DELETE to confirm', placeholder='DELETE', validate='deletetext', fmt='letters', autocomplete='off') }}
                     <button type="submit" class="btn btn-line-danger">Delete my account</button>
                 </form>
             {% endif %}

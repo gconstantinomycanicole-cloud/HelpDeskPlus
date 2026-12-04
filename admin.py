@@ -362,8 +362,10 @@ def user_delete(user_id):
 #  Office hours, holidays and who is online                          #
 # ------------------------------------------------------------------ #
 @bp.route("/hours", methods=["GET", "POST"])
-@role_required(ROLE_ADMIN)
+@role_required(ROLE_ADMIN, ROLE_STAFF)
 def hours():
+    if request.method == "POST" and role_of(g.profile) != ROLE_ADMIN:
+        abort(403)
     errors = {}
     days, start, end = office_config()
     values = {"days": days, "start": start.strftime("%H:%M"), "end": end.strftime("%H:%M"),
@@ -402,7 +404,7 @@ def hours():
 
     # the team: who is on duty, who is online right now
     people = (
-        db().table("users").select("user_id, full_name, username, email, role, is_available, last_seen_at")
+        db().table("users").select("user_id, full_name, username, email, role, is_available, on_break, break_requested_at, last_seen_at")
         .in_("role", [ROLE_STAFF, ROLE_ADMIN]).eq("status", STATUS_ACTIVE).execute()
     ).data or []
     busy = (
@@ -416,14 +418,14 @@ def hours():
     team = []
     for p in people:
         online = is_online(p)
-        if p["role"] == ROLE_ADMIN:
-            duty = "Administrator"
-        elif not p.get("is_available", True):
-            duty = "Away (switched off)"
-        elif open_now:
-            duty = "On duty"
+        if not online:
+            duty = "Offline"
+        elif p.get("on_break"):
+            duty = "On break"
+        elif p.get("break_requested_at"):
+            duty = "Waiting for break"
         else:
-            duty = "Off hours"
+            duty = "Online" if p.get("is_available") else "Away"
         team.append({"name": p.get("full_name") or p.get("username"), "role": p["role"], "online": online,
                      "seen": last_seen_text(p), "duty": duty, "open_tickets": counts.get(p["user_id"], 0),
                      "main": is_main_admin(p)})
@@ -447,7 +449,10 @@ def hours():
 @guarded
 def closure_add():
     raw = request.form.get("closure_date", "").strip()
-    reason = cap_first(request.form.get("reason", ""))
+    reason = request.form.get("reason", "")
+    if reason and (not reason[0].isalpha() or not reason[0].isupper()):
+        flash("Start the closed-day reason with a capital letter.", "error")
+        return redirect(url_for("admin.hours"))
     try:
         day = datetime.strptime(raw, "%Y-%m-%d").date()
     except ValueError:
@@ -525,12 +530,15 @@ def staff_new():
     if request.method == "POST":
         f = request.form
         values, full_name = parse_name(f, errors, new_account=True)
+        for key in ("first_name", "middle_name", "surname"):
+            if values.get(key) and not all(c.isalpha() or c == " " for c in f.get(key,"")):
+                errors[key] = "Use letters and spaces only."
         username = clean_username(f.get("username", ""))
         email = f.get("email", "").strip().lower()
         password = f.get("password", "")
         employee_id = f.get("employee_id", "").strip().upper()
         values.update({"username": username, "email": email, "employee_id": employee_id})
-        if not ID_RE.fullmatch(employee_id) or not re.search(r"[0-9]", employee_id):
+        if employee_id.startswith("-") or employee_id.endswith("-") or not ID_RE.fullmatch(employee_id) or not re.search(r"[0-9]", employee_id):
             errors["employee_id"] = "Enter an employee ID with 3-20 letters, numbers or hyphens, including a number."
 
         if not username:
@@ -612,10 +620,12 @@ def categories():
     rows = list_categories(active_only=False)
 
     if request.method == "POST":
-        name = cap_first(request.form.get("category_name", ""))
+        name = re.sub(r"\b[^\W\d_]", lambda m: m[0].upper(), request.form.get("category_name", "").strip())
         desc = cap_first(request.form.get("description", ""))
         values = {"category_name": name, "description": desc}
         check_text(errors, "category_name", name, "category name", 2, 60)
+        if not re.fullmatch(r"[A-Za-z]+(?:[ /]+[A-Za-z]+)*", name):
+            errors["category_name"] = "Use letters, spaces and / only."
         if len(desc) > 200:
             errors["description"] = "Please keep it under 200 characters."
         if not errors and any(c["category_name"].lower() == name.lower() for c in rows):
@@ -637,12 +647,14 @@ def categories():
 @bp.route("/categories/<int:category_id>", methods=["POST"])
 @role_required(ROLE_ADMIN)
 def category_update(category_id):
-    name = cap_first(request.form.get("category_name", ""))
+    name = re.sub(r"\b[^\W\d_]", lambda m: m[0].upper(), request.form.get("category_name", "").strip())
     desc = cap_first(request.form.get("description", ""))
     active = request.form.get("is_active") == "on"
     rows = list_categories(active_only=False)
     errors = {}
     check_text(errors, "n", name, "category name", 2, 60)
+    if not re.fullmatch(r"[A-Za-z]+(?:[ /]+[A-Za-z]+)*", name):
+        errors["n"] = "Use letters, spaces and / only."
     if len(desc) > 200:
         errors["d"] = "too long"
     if any(c["category_name"].lower() == name.lower() and c["category_id"] != category_id for c in rows):
@@ -1034,7 +1046,7 @@ def test_email():
 #  Announcements (campus-wide notices)                               #
 # ------------------------------------------------------------------ #
 @bp.route("/announcements", methods=["GET", "POST"])
-@role_required(ROLE_ADMIN)
+@role_required(ROLE_ADMIN, ROLE_STAFF)
 def announcements():
     errors, values = {}, {"severity": "INFO"}
     if request.method == "POST":
@@ -1071,6 +1083,20 @@ def announcements():
                 current_app.logger.exception("Announcement failed")
                 errors["form"] = "Could not post the announcement."
     rows = db().table("announcements").select("*").order("created_at", desc=True).limit(50).execute().data or []
+    if rows:
+        ids = [a["announcement_id"] for a in rows]
+        votes = db().table("announcement_votes").select("announcement_id,helpful").in_("announcement_id", ids)
+        totals = {key: [0, 0] for key in ids}
+        offset = 0
+        while True:
+            page = votes.order("announcement_id").order("user_id").range(offset, offset + 499).execute().data or []
+            for vote in page:
+                totals[vote["announcement_id"]][int(vote["helpful"])] += 1
+            if len(page) < 500:
+                break
+            offset += len(page)
+        for a in rows:
+            a["unhelpful_count"], a["helpful_count"] = totals[a["announcement_id"]]
     return render_template("admin_announcements.html", rows=rows, errors=errors, values=values)
 
 
@@ -1188,3 +1214,15 @@ def audit_log():
     ).data or []
     people = names_for([r["actor_id"] for r in rows])
     return render_template("admin_audit.html", rows=rows, people=people)
+
+@bp.post("/announcements/<int:announcement_id>/vote")
+@login_required
+def announcement_vote(announcement_id):
+    answer = request.form.get("helpful")
+    if answer not in ("yes", "no") or not any(a["announcement_id"] == announcement_id for a in active_announcements()):
+        abort(400)
+    db().table("announcement_votes").upsert(
+        {"announcement_id":announcement_id, "user_id":actor(), "helpful":answer == "yes"},
+        on_conflict="announcement_id,user_id").execute()
+    flash("Your feedback was saved.", "success")
+    return redirect(safe_next(request.form.get("next"), url_for("dashboard")))
