@@ -14,11 +14,13 @@
 
         {{ name_fields(values, errors) }}
 
+        {{ field('employee_id', 'Employee ID', value=values.employee_id, error=errors.employee_id,
+                 placeholder='e.g. EMP-001', validate='idnumber', fmt='id', maxlength=20) }}
         <div class="form-grid">
             {{ field('username', 'Username', value=values.username, error=errors.username,
                      placeholder='e.g. Maria.Santos', validate='username', fmt='username', maxlength=30) }}
             {{ field('email', 'Email Address', type='email', value=values.email, error=errors.email,
-                     placeholder='name@gmail.com', validate='gmail') }}
+                     placeholder='name@gmail.com', validate='gmail', fmt='gmail') }}
         </div>
 
         {{ field('password', 'Temporary Password', type='password', error=errors.password,

@@ -129,8 +129,7 @@ def set_status(user_id):
         try:
             person = load_profile(user_id)
             if person and status_of(person) == STATUS_DELETED:
-                flash("This account was deleted by its owner and cannot be restored. "
-                      "The person can register again with the same email.", "error")
+                flash("This account is deleted. Use the applicable 30-day restoration process.", "error")
                 return redirect(target)
             if person and is_main_admin(person) and new_status != STATUS_ACTIVE:
                 flash("The main administrator account cannot be disabled or rejected.", "error")
@@ -153,7 +152,11 @@ def set_status(user_id):
             if new_status == STATUS_ACTIVE and person and status_of(person) in (
                     STATUS_PENDING, STATUS_REJECTED):
                 updates.update(approved_by=actor(), approved_at=now_iso())
-            db().table("users").update(updates).eq("user_id", user_id).execute()
+            updated = db().table("users").update(updates).eq("user_id", user_id) \
+                .neq("status", STATUS_DELETED).execute()
+            if not updated.data:
+                flash("This account changed. Reload the user list.", "error")
+                return redirect(target)
             drop_profile(user_id)
             cache_drop("dash:")
             audit(actor(), f"USER_{new_status}", "user", user_id,
@@ -190,7 +193,7 @@ def user_edit(user_id):
     if not person:
         abort(404)
     if status_of(person) == STATUS_DELETED:
-        flash("This account was deleted by its owner, so it can no longer be viewed or edited.", "info")
+        flash("This account was deleted by an administrator." if person.get("deleted_via") == "ADMIN" else "This account was deleted by its owner, so it can no longer be viewed or edited.", "info")
         return redirect(url_for("admin.users"))
     if request.method == "POST" and is_main_admin(person) and user_id != session.get("user_id"):
         flash("The main administrator account can only be edited by its owner.", "error")
@@ -285,6 +288,17 @@ def user_edit(user_id):
     )
 
 
+@bp.route("/users/<user_id>/restore", methods=["POST"])
+@role_required(ROLE_ADMIN)
+def user_restore(user_id):
+    person = load_profile(user_id, fresh=True)
+    if not person or not recover_deleted(person, "ADMIN"):
+        flash("This account is outside the administrator restoration window.", "error")
+    else:
+        audit(actor(), "ACCOUNT_RESTORED", "user", user_id)
+        flash("Account restored to its previous status.", "success")
+    return redirect(url_for("admin.users"))
+
 @bp.route("/users/<user_id>/delete", methods=["POST"])
 @role_required(ROLE_ADMIN)
 @guarded
@@ -331,14 +345,13 @@ def user_delete(user_id):
             released += 1
 
     old_email, old_name = person["email"], person.get("full_name") or "there"
-    erase_account(person)
+    delete_for_recovery(person, "ADMIN")
     audit(actor(), "ACCOUNT_DELETED_BY_ADMIN", "user", user_id, role=role, tickets_returned=released)
     if released:
         maybe_assign_waiting(force=True)
     threading.Thread(target=mailer.send_notice, args=(
         old_email, "Your HelpDesk+ account was deleted", "Account deleted", old_name,
-        "Your HelpDesk+ account was deleted by an administrator and your personal details were erased. "
-        "Ticket records are kept without your name so the school keeps its service history.",
+        "Your account was deleted by an administrator. Only the main administrator can restore it within 30 days.",
         "", current_app.debug), daemon=True).start()
     flash("Account deleted." + (f" {released} unfinished ticket(s) went back to the queue." if released else ""),
           "success")
@@ -476,7 +489,7 @@ def user_send_reset(user_id):
     if not person:
         abort(404)
     if status_of(person) == STATUS_DELETED:
-        flash("This account was deleted by its owner, so no email can be sent to it.", "error")
+        flash("This account is deleted and cannot receive an administrator reset link.", "error")
         return redirect(url_for("admin.users"))
     try:
         token = create_reset_token(user_id)
@@ -515,13 +528,18 @@ def staff_new():
         username = clean_username(f.get("username", ""))
         email = f.get("email", "").strip().lower()
         password = f.get("password", "")
-        values.update({"username": username, "email": email})
+        employee_id = f.get("employee_id", "").strip().upper()
+        values.update({"username": username, "email": email, "employee_id": employee_id})
+        if not ID_RE.fullmatch(employee_id) or not re.search(r"[0-9]", employee_id):
+            errors["employee_id"] = "Enter an employee ID with 3-20 letters, numbers or hyphens, including a number."
 
         if not username:
             errors["username"] = "Please enter a username."
         elif not NEW_USERNAME_RE.fullmatch(username):
             errors["username"] = USERNAME_RULE
-        if not email:
+        if f.get("email", "")[:1].isspace():
+            errors["email"] = "Start your email address without a space."
+        elif not email:
             errors["email"] = "Please enter an email address."
         elif not GMAIL_RE.fullmatch(email):
             errors["email"] = "Enter a valid Gmail address, e.g. name@gmail.com."
@@ -532,6 +550,8 @@ def staff_new():
 
         if not errors:
             try:
+                if find_by_id_number(employee_id):
+                    errors["employee_id"] = "This ID is already registered."
                 if find_user(username):
                     errors["username"] = "That username is already taken."
                 if find_user(email):
@@ -551,7 +571,7 @@ def staff_new():
                 uid = created.user.id
                 save_profile(
                     uid,
-                    {"role": ROLE_STAFF, "status": STATUS_ACTIVE, "user_type": "ICT_STAFF",
+                    {"role": ROLE_STAFF, "status": STATUS_ACTIVE, "user_type": "ICT_STAFF", "id_number": employee_id,
                      "first_name": values["first_name"],
                      "middle_name": values["middle_name"] or None,
                      "surname": values["surname"],
@@ -571,7 +591,9 @@ def staff_new():
                         get_admin_client().auth.admin.delete_user(uid)
                     except Exception:
                         current_app.logger.exception("Rollback failed")
-                if "users_username_lower_key" in str(exc):
+                if "users_id_number" in str(exc):
+                    errors["employee_id"] = "This ID is already registered."
+                elif "users_username" in str(exc):
                     errors["username"] = "That username is already taken."
                 else:
                     errors["form"] = ("Could not create the account. Check that the email "

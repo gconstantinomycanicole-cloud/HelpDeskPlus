@@ -3,6 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% if session.get('tab_id') and not session.permanent %}
+    <script src="{{ url_for('static', filename='js/session-window.js') }}"
+            data-session="{{ session.tab_id }}" data-new="{{ '1' if session.pop('new_tab_session', false) else '0' }}"
+            data-token="{{ csrf_token() }}" data-events="{{ url_for('session_page') }}" data-logout="{{ url_for('logout') }}"></script>
+    {% endif %}
     <title>{% block title %}HelpDesk+{% endblock %} | HelpDesk+ MPC</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/mpc-logo.png') }}">
     <script nonce="{{ csp_nonce }}">

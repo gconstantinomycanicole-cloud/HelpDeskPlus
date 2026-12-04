@@ -70,7 +70,7 @@ STATUS_MESSAGES = {
 PROFILE_COLUMNS = (
     "user_id, full_name, first_name, middle_name, surname, username, email, "
     "role, status, user_type, id_number, department, year_level, "
-    "created_at, last_login_at, is_available, consent_at, deleted_at, last_seen_at, "
+    "created_at, last_login_at, is_available, consent_at, deleted_at, deleted_via, previous_status, session_version, last_seen_at, "
     "email_confirmed_at, admin_notified_at"
 )
 
@@ -85,12 +85,12 @@ DEPT_RE = re.compile(r"^(?=.{2,80}$)[^\W\d_]+(?: [^\W\d_]+)*$")
 
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9._]{3,30}$")          # lenient: used when logging in
+USERNAME_RE = re.compile(r"^[A-Za-z0-9._]{2,30}$")          # lenient: used when logging in
 
-NEW_USERNAME_RE = re.compile(r"(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._]{1,28}[A-Za-z0-9_]")
+NEW_USERNAME_RE = re.compile(r"(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._]{0,28}[A-Za-z0-9_]")
 GMAIL_RE = re.compile(r"[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9_.+\-]+)?@gmail\.com", re.IGNORECASE | re.ASCII)
 USERNAME_RULE = (
-    "Use 3-30 letters, numbers, underscores or periods. "
+    "Use 2-30 letters, numbers, underscores or periods. "
     "Periods cannot be consecutive or appear first or last."
 )
 
@@ -114,9 +114,7 @@ PH_TZ = timezone(timedelta(hours=8))  # Philippine Time
 #  Validation helpers                                                #
 # ------------------------------------------------------------------ #
 def clean_username(value):
-    """Keep the capitals the user typed, but always start with a capital."""
-    value = value.strip()
-    return value[:1].upper() + value[1:]
+    return value.strip()
 
 def title_phrase(value):
     """Capitalise each word of a course / department / office name.
@@ -226,7 +224,9 @@ def parse_affiliation(form, user_type, errors):
             errors[key] = "Your ID must include at least one number, e.g. 2024-00123."
 
     def check_text(key, label):
-        if not vals[key]:
+        if form.get(key, "")[:1].isspace():
+            errors[key] = f"Start your {label} without a space."
+        elif not vals[key]:
             errors[key] = f"Please enter your {label}."
         elif not 2 <= len(vals[key]) <= 80 or not all(word.isalpha() for word in vals[key].split()):
             errors[key] = "Use letters and spaces only (2-80 characters)."
@@ -383,26 +383,24 @@ def role_label(profile):
     return USER_TYPES.get((profile.get("user_type") or "").upper(), "Requester")
 
 def find_user(identifier):
-    """Exact (case-insensitive) match on username or email."""
-    column = "email" if "@" in identifier else "username"
-    result = (
-        get_admin_client().table("users")
-        .select("user_id, username, email")
-        .ilike(column, re.sub(r"([\\%_])", r"\\\1", identifier))
-        .limit(25)
-        .execute()
-    )
-    wanted = identifier.lower()
-    for row in result.data or []:
-        if (row.get(column) or "").lower() == wanted:
-            return row
-    return None
+    """Usernames are exact. Email addresses are case-insensitive."""
+    query = get_admin_client().table("users").select("user_id, username, email")
+    if "@" in identifier:
+        pattern = re.sub(r"([\\%_])", r"\\\1", identifier)
+        query = query.ilike("email", pattern)
+    else:
+        query = query.eq("username", identifier)
+    rows = query.limit(1).execute().data
+    row = rows[0] if rows else None
+    if row and "@" in identifier and row["email"].casefold() != identifier.casefold():
+        return None
+    return row
 
 def find_by_id_number(id_number):
     result = (
         get_admin_client().table("users")
         .select("user_id, id_number")
-        .eq("id_number", id_number)
+        .ilike("id_number", id_number.strip().upper())
         .limit(1)
         .execute()
     )
@@ -436,7 +434,18 @@ def fetch_users(limit=500):
 # ------------------------------------------------------------------ #
 def start_session(user, sb_session, profile):
     session.clear()
-    session.permanent = True
+    session.permanent = False
+    session["session_version"] = profile.get("session_version")
+    session["expires_at"] = time.time() + 8 * 3600
+    sid = str(uuid.uuid4())
+    get_admin_client().table("login_sessions").delete().lt("expires_at", now_iso()).execute()
+    get_admin_client().table("login_sessions").insert({
+        "id": sid, "user_id": user.id,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat(),
+        "closing_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+    }).execute()
+    session["tab_id"] = sid
+    session["new_tab_session"] = True
     session.update(
         access_token=sb_session.access_token,
         refresh_token=sb_session.refresh_token,
@@ -464,7 +473,8 @@ def login_required(view):
         # Re-check on every request so an admin disabling an account
         # takes effect immediately.
         profile = load_profile(session.get("user_id"), fresh=request.method not in ("GET", "HEAD", "OPTIONS"))
-        if profile is None:
+        if (profile is None or session.get("session_version") != profile.get("session_version")
+                or (session.permanent and role_of(profile) == ROLE_ADMIN)):
             session.clear()
             flash("We couldn't verify your account. Please log in again.", "error")
             return redirect(url_for("login"))
@@ -1573,32 +1583,40 @@ def is_read_only_admin(profile):
     return role_of(profile) == ROLE_ADMIN and not is_main_admin(profile)
 
 
-def erase_account(target):
-    """Erase a person's details (used for 'delete my account' and for an admin deleting an account).
-    Ticket records stay, without the person's name."""
-    uid = target["user_id"]
-    short = uid.replace("-", "")[:8]
-    admin = get_admin_client()
-    admin.auth.admin.update_user_by_id(uid, {
-        "email": f"deleted-{short}@deleted.invalid",
-        "password": secrets.token_urlsafe(40),
-        "ban_duration": "876000h",
-    })
-    admin.table("users").update({
-        "full_name": "Deleted User", "first_name": None, "middle_name": None, "surname": None,
-        "username": f"deleted_{short}", "email": f"deleted-{short}@deleted.invalid",
-        "id_number": None, "department": None, "year_level": None,
-        "status": STATUS_DELETED, "deleted_at": now_iso(), "is_available": False, "last_seen_at": None,
-    }).eq("user_id", uid).execute()
-    for table, col in (("password_reset_tokens", "user_id"),
-                       ("notifications", "user_id"), ("staff_skills", "staff_id")):
-        try:
-            admin.table(table).delete().eq(col, uid).execute()
-        except Exception:
-            current_app.logger.exception("Could not clean %s", table)
+def delete_for_recovery(profile, via):
+    uid = profile["user_id"]
+    db = get_admin_client()
+    changed = db.table("users").update({
+        "status": STATUS_DELETED, "deleted_at": now_iso(), "deleted_via": via,
+        "previous_status": status_of(profile), "session_version": str(uuid.uuid4()),
+        "last_seen_at": None,
+    }).eq("user_id", uid).neq("status", STATUS_DELETED).execute().data
+    if not changed:
+        raise ValueError("Account was already deleted.")
     drop_profile(uid)
+    db.table("login_sessions").delete().eq("user_id", uid).execute()
+    burn_tokens(uid)
     cache_drop("dash:")
 
+def recovery_available(profile, via):
+    when = parse_ts(profile.get("deleted_at"))
+    return bool(when and status_of(profile) == STATUS_DELETED and profile.get("deleted_via") == via
+                and when > datetime.now(timezone.utc) - timedelta(days=30))
+
+def recover_deleted(profile, via):
+    if not recovery_available(profile, via):
+        return False
+    uid = profile["user_id"]
+    status = STATUS_PENDING if via == "OWNER" else profile.get("previous_status") or STATUS_PENDING
+    result = get_admin_client().table("users").update({
+        "status": status, "deleted_at": None, "deleted_via": None, "previous_status": None,
+        "session_version": str(uuid.uuid4()),
+    }).eq("user_id", uid).eq("status", STATUS_DELETED).eq("deleted_via", via) \
+        .eq("deleted_at", profile["deleted_at"]).gt("deleted_at", (
+            datetime.now(timezone.utc) - timedelta(days=30)).isoformat()).execute()
+    drop_profile(uid)
+    cache_drop("dash:")
+    return bool(result.data)
 
 _banner_cache = {"at": 0.0, "rows": []}
 

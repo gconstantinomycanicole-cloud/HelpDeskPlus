@@ -8,8 +8,8 @@
     });
   });
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-  const USERNAME = /^[A-Za-z0-9._]{3,30}$/;               // lenient: login
-  const NEW_USERNAME = /^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._]{1,28}[A-Za-z0-9_]$/;
+  const USERNAME = /^[A-Za-z0-9._]{2,30}$/;               // lenient: login
+  const NEW_USERNAME = /^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._]{0,28}[A-Za-z0-9_]$/;
   const GMAIL = /^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9_.+-]+)?@gmail\.com$/i;
   const SMALL_WORDS = new Set(['of', 'in', 'and', 'the', 'for', 'at', 'on', 'to', 'a', 'an', '&']);
   const NAME_WORDS = /^[\p{L}\p{M}]+\.?(?:[ '-][\p{L}\p{M}]+\.?)*$/u;
@@ -45,9 +45,10 @@
     ),
     username: (v) => {
       const clean = v.replace(/[^A-Za-z0-9._]/g, '');
-      return clean.charAt(0).toUpperCase() + clean.slice(1);
+      return clean;
     },
-    affiliation: (v) => titlePhrase(v.normalize('NFC').replace(/[^\p{L} ]/gu, '')),
+    gmail: (v) => v.trimStart(),
+    affiliation: (v) => titlePhrase(v.trimStart().normalize('NFC').replace(/[^\p{L} ]/gu, '')),
     password: (v) => v.replace(/\s/gu, ''),
     phrase: (v) => titlePhrase(
       v.replace(/[^A-Za-z0-9 &.,'()/-]/g, '').replace(/\s{2,}/g, ' ').replace(/^[^A-Za-z0-9]+/, '')
@@ -76,6 +77,11 @@
       password: /^\S+$/u,
     }[el.dataset.format || 'password'];
     el.addEventListener('beforeinput', (event) => {
+      if (['gmail', 'affiliation'].includes(el.dataset.format) && event.inputType === 'insertText'
+          && /^\s/.test(event.data || '') && !(el.value.slice(0, el.selectionStart || 0)).trim()) {
+        event.preventDefault();
+        return;
+      }
       if (allowed && !event.isComposing && event.inputType === 'insertText'
           && event.data && !allowed.test(event.data)) event.preventDefault();
     });
@@ -150,7 +156,7 @@
       v = v.trim();
       if (!v) return 'Please enter your username or email.';
       if (v.includes('@')) return EMAIL.test(v) ? '' : 'Enter a valid email address.';
-      return USERNAME.test(v) ? '' : 'Usernames use letters, numbers, dots and underscores (3-30 characters).';
+      return USERNAME.test(v) ? '' : 'Usernames use letters, numbers, dots and underscores (2-30 characters).';
     },
     firstname: nameRule('first name'),
     surname: nameRule('surname'),
@@ -195,7 +201,7 @@
     username: (v) => {
       v = v.trim();
       if (!v) return 'Please choose a username.';
-      return NEW_USERNAME.test(v) ? '' : 'Use 3-30 letters, numbers, underscores or periods. Periods cannot be consecutive or appear first or last.';
+      return NEW_USERNAME.test(v) ? '' : 'Use 2-30 letters, numbers, underscores or periods. Periods cannot be consecutive or appear first or last.';
     },
     email: (v) => {
       v = v.trim();

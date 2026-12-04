@@ -36,7 +36,8 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     # Set SESSION_COOKIE_SECURE=true in .env once the site runs on https://
     SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+    SESSION_REFRESH_EACH_REQUEST=False,
     MAX_CONTENT_LENGTH=1024 * 1024,      # no uploads: reject anything over 1 MB
     SEND_FILE_MAX_AGE_DEFAULT=timedelta(days=30),   # css/js are cached (see url_defaults below)
 )
@@ -63,7 +64,7 @@ if app.secret_key == "local-development-key-change-before-deployment":
 app.jinja_env.globals.update(
     role_of=role_of, status_of=status_of, role_label=role_label,
     csrf_token=csrf_token, fmt_hours=fmt_hours,
-    is_main_admin=is_main_admin, is_online=is_online, last_seen_text=last_seen_text,
+    recovery_available=recovery_available, is_main_admin=is_main_admin, is_online=is_online, last_seen_text=last_seen_text,
     office_status=office_status, office_summary=office_summary,
     PRIORITIES=PRIORITIES, PRIORITY_HELP=PRIORITY_HELP, SOURCES=SOURCES,
     ASSET_STATUSES=ASSET_STATUSES, ASSET_TYPES_LIST=ASSET_TYPES,
@@ -120,6 +121,24 @@ def inject_globals():
 @app.before_request
 def security_before():
     g.csp_nonce = secrets.token_urlsafe(16)
+    if session.get("access_token") and time.time() >= session.get("expires_at", 0):
+        session.clear()
+    if session.get("access_token") and request.endpoint != "static":
+        sid = session.get("tab_id")
+        now = datetime.now(timezone.utc)
+        active = None
+        if sid:
+            rows = (get_admin_client().table("login_sessions").select("id,closing_at")
+                    .eq("id", sid).eq("user_id", session.get("user_id"))
+                    .gt("expires_at", now.isoformat()).limit(1).execute().data)
+            active = rows[0] if rows else None
+        if not active or (active["closing_at"] and parse_ts(active["closing_at"]) <= now):
+            session.clear()
+            if request.endpoint not in ("login", "home"):
+                return redirect(url_for("login"))
+    if session.get("choose_duration") and request.endpoint not in (
+            "login_duration", "session_page", "logout", "static"):
+        return redirect(url_for("login_duration"))
     if request.method == "POST":
         sent = request.form.get("csrf_token", "")
         expected = session.get("_csrf", "")
@@ -275,7 +294,9 @@ def register():
         elif not NEW_USERNAME_RE.fullmatch(username):
             errors["username"] = USERNAME_RULE
 
-        if not email:
+        if f.get("email", "")[:1].isspace():
+            errors["email"] = "Start your email address without a space."
+        elif not email:
             errors["email"] = "Please enter your email address."
         elif not GMAIL_RE.fullmatch(email):
             errors["email"] = "Enter a valid Gmail address, e.g. name@gmail.com."
@@ -376,8 +397,10 @@ def register():
                         get_admin_client().auth.admin.delete_user(uid)
                     except Exception:
                         app.logger.exception("Could not roll back registration")
-                if "users_username_lower_key" in str(exc):
+                if "users_username" in str(exc):
                     errors["username"] = "That username is already taken."
+                elif "users_id_number" in str(exc):
+                    errors["student_number" if user_type == "STUDENT" else "employee_id"] = "This ID is already registered."
                 elif "already" in str(exc).lower():
                     errors["email"] = "This email is already registered."
                 else:
@@ -415,7 +438,7 @@ def login():
         elif not USERNAME_RE.match(identifier):
             errors["identifier"] = (
                 "Usernames use letters, numbers, dots and underscores "
-                "(3-30 characters)."
+                "(2-30 characters)."
             )
 
         if not password:
@@ -445,12 +468,21 @@ def login():
                         result = get_supabase().auth.sign_in_with_password(
                             {"email": email, "password": password}
                         )
-                        profile = load_profile(result.user.id)
+                        profile = load_profile(result.user.id, fresh=True)
                         if profile is None:
                             errors["form"] = (
                                 "Your profile could not be found. "
                                 "Please contact the administrator."
                             )
+                        elif status_of(profile) == STATUS_DELETED:
+                            if recover_deleted(profile, "OWNER"):
+                                notify_roles([ROLE_ADMIN], "Account restoration requested",
+                                             "A returning user is waiting for approval in Manage Users.")
+                                errors["form"] = "Restoration requested. Wait for an administrator to approve your account."
+                            elif recovery_available(profile, "ADMIN"):
+                                errors["form"] = "Only an administrator can restore this account within 30 days of deletion."
+                            else:
+                                errors["form"] = "This deleted account cannot be restored."
                         elif status_of(profile) != STATUS_ACTIVE:
                             if status_of(profile) == STATUS_PENDING and not profile.get("email_confirmed_at"):
                                 # signing in proves the email was confirmed: tell the administrators now
@@ -461,7 +493,6 @@ def login():
                             )
                         else:
                             rate_reset(rl_key)
-                            wanted = session.get("next")
                             start_session(result.user, result.session, profile)
                             try:
                                 get_admin_client().table("users") \
@@ -474,7 +505,10 @@ def login():
                                 f"{profile.get('full_name') or profile.get('username')}!",
                                 "success",
                             )
-                            return redirect(safe_next(wanted, url_for("dashboard")))
+                            if role_of(profile) != ROLE_ADMIN:
+                                session["choose_duration"] = True
+                                return redirect(url_for("login_duration"))
+                            return redirect(url_for("dashboard"))
             except Exception as exc:
                 app.logger.exception("Login failed")
                 rate_hit(rl_key)
@@ -489,6 +523,23 @@ def login():
 # ------------------------------------------------------------------ #
 #  Forgot password: one-time email code          #
 # ------------------------------------------------------------------ #
+@app.route("/login/device", methods=["GET", "POST"])
+@login_required
+def login_duration():
+    if role_of(g.profile) == ROLE_ADMIN or not session.get("choose_duration"):
+        return redirect(url_for("dashboard"))
+    if request.method == "POST":
+        session.pop("choose_duration", None)
+        if request.form.get("remember") == "on":
+            get_admin_client().table("login_sessions").update({
+                "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(),
+                "closing_at": None, "page_id": None,
+            }).eq("id", session["tab_id"]).execute()
+            session.permanent = True
+            session["expires_at"] = time.time() + 30 * 86400
+        return redirect(url_for("dashboard"))
+    return render_template("login_device.html")
+
 def get_reset(*stages):
     state = session.get("reset")
     if (not state or state.get("stage") not in stages
@@ -827,8 +878,32 @@ def dashboard():
 # ------------------------------------------------------------------ #
 #  Logout                                                            #
 # ------------------------------------------------------------------ #
+@app.post("/session/page")
+def session_page():
+    sid = session.get("tab_id")
+    if not sid or session.permanent:
+        return "", 403
+    page = request.form.get("page", "")
+    if not re.fullmatch(r"[a-f0-9-]{36}", page):
+        return "", 400
+    rows = get_admin_client().table("login_sessions")
+    if request.form.get("event") == "open":
+        # The heartbeat bounds stale sessions if a browser is killed before sending close.
+        lease = datetime.now(timezone.utc) + timedelta(minutes=5)
+        rows.update({"page_id": page, "closing_at": lease.isoformat()}).eq("id", sid).execute()
+    elif request.form.get("event") == "close":
+        # Navigation and refresh open a replacement page. A stale close event
+        # must never revoke a newer page in the same signed-in session.
+        deadline = datetime.now(timezone.utc) + timedelta(seconds=20)
+        rows.update({"closing_at": deadline.isoformat()}).eq("id", sid).eq("page_id", page).execute()
+    else:
+        return "", 400
+    return "", 204
+
 @app.route("/logout", methods=["POST"])
 def logout():
+    if session.get("tab_id"):
+        get_admin_client().table("login_sessions").delete().eq("id", session["tab_id"]).execute()
     if session.get("user_id"):
         clear_presence(session.get("user_id"))
     session.clear()

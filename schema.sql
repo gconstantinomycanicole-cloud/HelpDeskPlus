@@ -115,6 +115,26 @@ alter table public.users add column if not exists consent_at     timestamptz;   
 alter table public.users add column if not exists deleted_at     timestamptz;
 alter table public.users add column if not exists updated_at     timestamptz not null default now();
 
+alter table public.users add column if not exists deleted_via text check (deleted_via in ('OWNER', 'ADMIN'));
+alter table public.users add column if not exists previous_status text;
+alter table public.users add column if not exists session_version uuid not null default gen_random_uuid();
+update public.users set status = 'DELETED' where status <> 'DELETED' and
+  (deleted_at is not null or lower(email) like '%@deleted.invalid');
+
+create table if not exists public.login_sessions (
+    id uuid primary key,
+    user_id uuid not null references auth.users(id) on delete cascade,
+    expires_at timestamptz not null,
+    page_id uuid,
+    closing_at timestamptz
+);
+create index if not exists login_sessions_user_idx on public.login_sessions (user_id);
+create index if not exists login_sessions_expiry_idx on public.login_sessions (expires_at);
+alter table public.login_sessions enable row level security;
+revoke all on public.login_sessions from public, anon, authenticated;
+grant select, insert, update, delete on public.login_sessions to service_role;
+create unique index if not exists users_id_number_upper_key on public.users (upper(id_number)) where id_number is not null;
+
 -- status may now also be DELETED (account removed by its owner, personal data erased)
 do $$
 declare c record;
@@ -142,7 +162,8 @@ create unique index if not exists users_id_number_key
 
 do $$
 begin
-  create unique index if not exists users_username_lower_key on public.users (lower(username));
+  create unique index if not exists users_username_key on public.users (username);
+  drop index if exists public.users_username_lower_key;
   create unique index if not exists users_email_lower_key    on public.users (lower(email));
 exception when others then
   raise notice 'Skipped case-insensitive unique indexes: %', sqlerrm;

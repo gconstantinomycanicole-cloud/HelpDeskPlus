@@ -48,7 +48,7 @@
                  placeholder='e.g. Juan.DelaCruz', autocomplete='username',
                  validate='username', fmt='username', maxlength=30) }}
         {{ field('email', 'Email Address', type='email', value=values.email, error=errors.email,
-                 placeholder='name@gmail.com', autocomplete='email', validate='gmail') }}
+                 placeholder='name@gmail.com', autocomplete='email', validate='gmail', fmt='gmail') }}
     </div>
 
     {{ field('password', 'Password', type='password', error=errors.password,

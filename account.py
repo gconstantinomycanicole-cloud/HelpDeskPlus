@@ -256,8 +256,7 @@ def availability():
 @login_required
 @guarded
 def delete_account():
-    """Personal details are erased. Ticket records stay (without the person's name)
-    so the school keeps its service history."""
+    """Start the owner-initiated restoration window and sign the user out."""
     me = g.profile
     uid = me["user_id"]
     role = role_of(me)
@@ -291,13 +290,12 @@ def delete_account():
         return back
 
     old_email, old_name = me["email"], me.get("full_name") or "there"
-    erase_account(me)
+    delete_for_recovery(me, "OWNER")
     audit(uid, "ACCOUNT_DELETED", "user", uid)
     threading.Thread(target=mailer.send_notice, args=(
         old_email, "Your HelpDesk+ account was deleted", "Account deleted", old_name,
-        "Your HelpDesk+ account and personal details were deleted as you asked. Ticket records are "
-        "kept without your name so the school keeps its service history.", "", current_app.debug),
+        "You have 30 days to request restoration. Log in with your existing credentials, then wait for administrator approval.", "", current_app.debug),
         daemon=True).start()
     session.clear()
-    flash("Your account was deleted. Goodbye, and thank you for using HelpDesk+.", "success")
+    flash("Account deleted. Log in within 30 days to request restoration, then wait for administrator approval.", "success")
     return redirect(url_for("home"))

@@ -79,7 +79,7 @@
                         {% if u.awaiting_email %}
                             <span class="note">Not confirmed yet</span>
                             <form method="POST" action="{{ url_for('admin.user_delete', user_id=u.user_id) }}"
-                                  data-confirm="Delete the account of {{ u.full_name }}? This cannot be undone."
+                                  data-confirm="Delete the account of {{ u.full_name }}? Only the main administrator can restore it within 30 days."
                                   data-confirm-label="Delete" data-confirm-title="Delete this account?">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
