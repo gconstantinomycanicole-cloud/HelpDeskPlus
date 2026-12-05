@@ -104,13 +104,33 @@ def require_ticket(ticket_id):
 def allowed_statuses(role, ticket, uid):
     """Statuses the current user may move this ticket to."""
     status, assigned = ticket["status"], ticket["assigned_staff_id"]
-    if role == ROLE_ADMIN or (role == ROLE_STAFF and assigned == uid):
-        options = ["OPEN"]
-        if assigned:
-            options.extend(["ASSIGNED", "IN PROGRESS", "ON HOLD"])
-        options.extend(["RESOLVED", "CLOSED"])
-        return [option for option in options if option != status]
-    return []
+    if role != ROLE_ADMIN and not (role == ROLE_STAFF and assigned == uid):
+        return []
+    if status == "ON HOLD":
+        return [resume_status(ticket)]
+    return {
+        "OPEN": ["ON HOLD"],
+        "ASSIGNED": ["IN PROGRESS", "ON HOLD"],
+        "IN PROGRESS": ["RESOLVED", "ON HOLD"],
+        "RESOLVED": ["CLOSED"],
+    }.get(status, [])
+
+
+def resume_status(ticket):
+    if not ticket.get("assigned_staff_id"):
+        return "OPEN"
+    rows = (db().table("ticket_history").select("previous_status")
+            .eq("ticket_id", ticket["ticket_id"]).eq("action", "STATUS_CHANGE")
+            .eq("new_status", "ON HOLD").order("history_id", desc=True).limit(1).execute().data)
+    return "IN PROGRESS" if rows and rows[0]["previous_status"] == "IN PROGRESS" else "ASSIGNED"
+
+
+def update_current_ticket(ticket, changes):
+    query = (db().table("tickets").update(changes).eq("ticket_id", ticket["ticket_id"])
+             .eq("status", ticket["status"]))
+    assigned = ticket.get("assigned_staff_id")
+    query = query.eq("assigned_staff_id", assigned) if assigned else query.is_("assigned_staff_id", "null")
+    return bool(query.execute().data)
 
 
 def first_response(ticket, updates):
@@ -124,7 +144,7 @@ def hold_extension(ticket):
         return None
     last = (
         db().table("ticket_history").select("updated_at")
-        .eq("ticket_id", ticket["ticket_id"]).eq("new_status", "ON HOLD")
+        .eq("ticket_id", ticket["ticket_id"]).eq("action", "STATUS_CHANGE").eq("new_status", "ON HOLD")
         .order("updated_at", desc=True).limit(1).execute()
     ).data or []
     started, due = (parse_ts(last[0]["updated_at"]) if last else None), parse_ts(ticket["due_at"])
@@ -614,7 +634,9 @@ def assign(ticket_id):
     if ticket["status"] == "OPEN":
         updates["status"] = "ASSIGNED"
     first_response(ticket, updates)
-    db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
+    if not update_current_ticket(ticket, updates):
+        flash("The ticket changed. Review its current assignment.", "error")
+        return back(ticket_id)
 
     name = valid[staff_id].get("full_name")
     record_history(ticket_id, uid, "ASSIGNED", ticket["status"],
@@ -666,6 +688,9 @@ def update_status(ticket_id):
         return back(ticket_id)
 
     status_changed = new_status != ticket["status"]
+    if status_changed and not notes:
+        flash("Enter a response in Notes before changing the ticket status.", "error")
+        return back(ticket_id)
     priority_changed = priority != ticket["priority"]
     if not (status_changed or priority_changed or notes or upload):
         flash("Nothing to update.", "error")
@@ -677,7 +702,7 @@ def update_status(ticket_id):
         updates["status"] = new_status
         if new_status == "OPEN":
             updates["assigned_staff_id"] = None
-        if ticket["status"] == "ON HOLD" and new_status in ("IN PROGRESS", "ASSIGNED"):
+        if ticket["status"] == "ON HOLD":
             moved = hold_extension(ticket)
             if moved:
                 updates["due_at"] = moved
@@ -773,14 +798,12 @@ def add_comment(ticket_id):
 
         # A reply from the requester ends the waiting time.
         if role == ROLE_REQUESTER and ticket["status"] == "ON HOLD":
-            updates["status"] = "IN PROGRESS"
+            updates["status"] = resume_status(ticket)
             moved = hold_extension(ticket)
             if moved:
                 updates["due_at"] = moved
-            record_history(ticket_id, uid, "STATUS_CHANGE", "ON HOLD", "IN PROGRESS",
-                           "The requester replied, so work continues")
-        if updates:
-            db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
+        if updates and update_current_ticket(ticket, updates) and "status" in updates:
+            record_history(ticket_id, uid, "STATUS_CHANGE", "ON HOLD", updates["status"], body)
 
         if internal:
             pass  # internal notes never notify the requester
@@ -812,19 +835,21 @@ def close_ticket(ticket_id):
 
     rating = request.form.get("rating", "")
     feedback = fix_text(request.form.get("feedback", ""))
-    updates = {"status": "CLOSED"}
+    if not feedback or len(feedback) > 500:
+        flash("Enter a closing response of up to 500 characters.", "error")
+        return back(ticket_id)
+    updates = {"status": "CLOSED", "feedback": feedback}
     if rating:
         if rating not in ("1", "2", "3", "4", "5"):
             flash("Please choose a rating from 1 to 5.", "error")
             return back(ticket_id)
-        if len(feedback) > 500:
-            flash("Please keep your feedback under 500 characters.", "error")
-            return back(ticket_id)
         updates.update(rating=int(rating), feedback=feedback or None, rated_at=now_iso())
 
-    db().table("tickets").update(updates).eq("ticket_id", ticket_id).execute()
+    if not update_current_ticket(ticket, updates):
+        flash("The ticket changed. Review its current status.", "error")
+        return back(ticket_id)
     record_history(ticket_id, uid, "CLOSED", "RESOLVED", "CLOSED",
-                   "Requester confirmed the problem is solved")
+                   feedback)
     if ticket["assigned_staff_id"]:
         extra = f" Rating: {rating}/5." if rating else ""
         notify_user(ticket["assigned_staff_id"], f"Ticket {ticket['ticket_number']} closed",
@@ -848,7 +873,9 @@ def reopen(ticket_id):
         return back(ticket_id)
 
     new_status = "IN PROGRESS" if ticket["assigned_staff_id"] else "OPEN"
-    db().table("tickets").update({"status": new_status}).eq("ticket_id", ticket_id).execute()
+    if not update_current_ticket(ticket, {"status": new_status}):
+        flash("The ticket changed. Review its current status.", "error")
+        return back(ticket_id)
     record_history(ticket_id, uid, "REOPENED", "RESOLVED", new_status, reason)
     text = f"The requester re-opened it: {reason[:200]}"
     if ticket["assigned_staff_id"]:

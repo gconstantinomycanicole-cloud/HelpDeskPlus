@@ -164,7 +164,7 @@
                         {% for q in quick_notes %}<button type="button" class="chip" data-quick="{{ q }}" data-target="notes">{{ q }}</button>{% endfor %}
                     </div>
                     <textarea id="notes" name="notes" rows="4" maxlength="2000" data-format="sentenceml"
-                              placeholder="What did you do? Required only when marking the ticket Resolved (at least 10 characters)."></textarea>
+                              placeholder="Describe this step before changing status. To resolve, enter at least 10 characters and attach a photo."></textarea>
                 </div>
                 <button type="submit" class="btn btn-primary btn-sm">Save update</button>
             </form>
@@ -185,8 +185,8 @@
                     </select>
                 </div>
                 <div class="field">
-                    <label for="feedback">Comments (optional)</label>
-                    <textarea id="feedback" name="feedback" rows="3" maxlength="500" data-format="sentenceml"></textarea>
+                    <label for="feedback">Closing response (required)</label>
+                    <textarea id="feedback" name="feedback" required rows="3" maxlength="500" data-format="sentenceml"></textarea>
                 </div>
                 <button type="submit" class="btn btn-ok btn-sm">Yes, it is solved. Close ticket</button>
             </form>

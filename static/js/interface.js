@@ -96,8 +96,10 @@ if (statusSelect && resolutionPhoto) {
     resolutionPhoto.required = resolving;
     const message = 'To resolve this ticket, enter at least 10 characters of notes and attach a photo.';
     resolutionPhoto.setCustomValidity(resolving && !resolutionPhoto.files.length ? message : '');
-    notes.setCustomValidity(resolving && notes.value.trim().length < 10 ? message : '');
-    notes.required = resolving;
+    const missingResponse = statusSelect.value && !notes.value.trim();
+    notes.setCustomValidity(resolving && notes.value.trim().length < 10 ? message :
+      missingResponse ? 'Enter a response before changing the ticket status.' : '');
+    notes.required = Boolean(statusSelect.value);
     notes.minLength = resolving ? 10 : 0;
   };
   statusSelect.addEventListener('change', syncResolutionFields);
