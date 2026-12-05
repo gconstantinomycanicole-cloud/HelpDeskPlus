@@ -145,7 +145,7 @@
                     <label for="status">Status</label>
                     <select id="status" name="status">
                         <option value="">Keep as {{ STATUS_LABELS[t.status] }}</option>
-                        {% for s in status_options %}<option value="{{ s }}">{{ STATUS_LABELS[s] }}{{ ' (waiting for requester)' if s == 'ON HOLD' }}</option>{% endfor %}
+                        {% for s in status_options %}<option value="{{ s }}">{{ "Close" if s == "CLOSED" else STATUS_LABELS[s] }}{{ ' (waiting for requester)' if s == 'ON HOLD' }}</option>{% endfor %}
                     </select>
                 </div>
                 <div class="field">
@@ -161,7 +161,7 @@
                         {% for q in quick_notes %}<button type="button" class="chip" data-quick="{{ q }}" data-target="notes">{{ q }}</button>{% endfor %}
                     </div>
                     <textarea id="notes" name="notes" rows="4" maxlength="2000" data-format="sentenceml"
-                              placeholder="What did you do? Required for Resolved and On Hold."></textarea>
+                              placeholder="What did you do? Required only when marking the ticket Resolved (at least 10 characters)."></textarea>
                 </div>
                 <button type="submit" class="btn btn-primary btn-sm">Save update</button>
             </form>

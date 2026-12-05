@@ -108,10 +108,7 @@ def allowed_statuses(role, ticket, uid):
         options = ["OPEN"]
         if assigned:
             options.extend(["ASSIGNED", "IN PROGRESS", "ON HOLD"])
-            if role == ROLE_STAFF:
-                options.append("RESOLVED")
-        if status == "RESOLVED":
-            options.append("CLOSED")
+        options.extend(["RESOLVED", "CLOSED"])
         return [option for option in options if option != status]
     return []
 
@@ -664,9 +661,6 @@ def update_status(ticket_id):
     if new_status == "RESOLVED" and ticket["status"] != "RESOLVED" and len(notes) < 10:
         flash("Please describe how the problem was resolved (at least 10 characters).", "error")
         return back(ticket_id)
-    if new_status == "ON HOLD" and ticket["status"] != "ON HOLD" and len(notes) < 5:
-        flash("Please say what you are waiting for (it is shown to the requester).", "error")
-        return back(ticket_id)
 
     status_changed = new_status != ticket["status"]
     priority_changed = priority != ticket["priority"]
@@ -731,7 +725,7 @@ def update_status(ticket_id):
         text = f"Your ticket \"{ticket['title']}\" is now {label.lower()}."
         if new_status == "RESOLVED":
             text += " Please confirm that it is solved, or re-open it if the problem continues."
-        elif new_status == "ON HOLD":
+        elif new_status == "ON HOLD" and notes:
             text += f" We are waiting for you: {notes[:200]}"
         elif notes:
             text += f" Note from {actor_name()}: {notes[:200]}"

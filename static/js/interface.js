@@ -90,9 +90,16 @@ document.querySelectorAll('[data-lab]').forEach(input => {
 const statusSelect = document.querySelector('select[name="status"]');
 const resolutionPhoto = document.querySelector('input[name="photo"]');
 if (statusSelect && resolutionPhoto) {
-  const requirePhoto = () => { resolutionPhoto.required = statusSelect.value === 'RESOLVED'; };
-  statusSelect.addEventListener('change', requirePhoto);
-  requirePhoto();
+  const notes = statusSelect.form.elements.notes;
+  const syncResolutionFields = () => {
+    const resolving = statusSelect.value === 'RESOLVED';
+    resolutionPhoto.required = resolving;
+    resolutionPhoto.disabled = !resolving;
+    notes.required = resolving;
+    notes.minLength = resolving ? 10 : 0;
+  };
+  statusSelect.addEventListener('change', syncResolutionFields);
+  syncResolutionFields();
 }
 
 document.querySelectorAll('.nav-group').forEach(group => {

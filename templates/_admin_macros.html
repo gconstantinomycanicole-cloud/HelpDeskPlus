@@ -37,7 +37,12 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-sm btn-ghost">Restore account</button>
     </form>
-    {% else %}<small class="muted">Account deleted</small>{% endif %}
+    {% elif recovery_available(user, 'OWNER') %}
+    <small>Owner must sign in to request restoration.</small>
+    {% else %}
+    <button type="button" class="btn btn-sm btn-ghost" disabled>Restore unavailable</button>
+    <small>{{ 'Original account details were anonymized.' if (user.email or '').endswith('@deleted.invalid') else 'No active recovery window.' }}</small>
+    {% endif %}
 {% else %}
     {{ status_form(user, 'ACTIVE', 'Enable', 'btn-ok', next_url) }}
 {% endif %}
