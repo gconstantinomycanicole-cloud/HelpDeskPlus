@@ -127,19 +127,19 @@ h1, h2, h3 { line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
 .field { margin-bottom: 16px; }
 .field label { display: block; font-weight: 600; font-size: 14.5px; margin-bottom: 6px; }
 .input-wrap { position: relative; }
-.field input, .field select {
+.field input, .field select, .campus-location input, .campus-location select, .equipment-fields select, .duty-control select, .filters select {
   width: 100%; padding: 12px 14px; font: inherit; color: var(--ink);
   background: var(--input-bg); border: 1.5px solid var(--input-line); border-radius: 10px;
   transition: border-color .15s, box-shadow .15s;
 }
-.field select {
+.field select, .campus-location select, .equipment-fields select, .duty-control select, .filters select {
   appearance: none; padding-right: 38px;
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%;
   background-size: 5px 5px; background-repeat: no-repeat;
 }
 .field input::placeholder { color: var(--placeholder); }
-.field input:focus, .field select:focus { outline: none; border-color: var(--link); box-shadow: 0 0 0 4px var(--ring); }
+.field input:focus, .field select:focus, .campus-location :is(input,select):focus, .equipment-fields select:focus, .filters select:focus { outline: none; border-color: var(--link); box-shadow: 0 0 0 4px var(--ring); }
 .field.has-error input, .field.has-error select { border-color: var(--err); }
 .field input:disabled { background: var(--disabled-bg); color: var(--muted); cursor: not-allowed; }
 .error-text { margin: 6px 0 0; font-size: 13.5px; color: var(--err); }

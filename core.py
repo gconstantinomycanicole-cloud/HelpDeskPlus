@@ -223,8 +223,8 @@ def parse_affiliation(form, user_type, errors):
     def check_id(key, label):
         if not vals[key]:
             errors[key] = f"Please enter your {label}."
-        elif key == "student_number" and (form.get(key,"") != form.get(key,"").strip() or vals[key].startswith("-") or vals[key].endswith("-")):
-            errors[key] = "Start and end your ID with a letter or number."
+        elif key == "student_number" and (form.get(key,"") != form.get(key,"").strip() or not valid_employee_id(vals[key])):
+            errors[key] = "Use a digit and at most two hyphens between letters or numbers."
         elif key == "employee_id" and (form.get(key, "") != form.get(key, "").strip() or not valid_employee_id(vals[key])):
             errors[key] = "Use at most two internal hyphens, separated by letters or numbers."
         elif not ID_RE.match(vals[key]):

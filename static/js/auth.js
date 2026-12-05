@@ -105,28 +105,11 @@
   });
 
   document.querySelectorAll('[name="employee_id"], [name="student_number"], [name="id_number"]').forEach(el => {
-    let pendingAfter = null;
-    el.addEventListener('beforeinput', event => {
-      if (event.data === '-' && el.selectionEnd === el.value.length) {
-        event.preventDefault();
-        const prefix = el.value.slice(0, el.selectionStart);
-        pendingAfter = /[a-z0-9]$/i.test(prefix) && prefix === el.value ? prefix : null;
-        return;
-      }
-      if (pendingAfter !== null && event.inputType === 'insertText' && /^[a-z0-9]$/i.test(event.data)
-          && el.selectionStart === el.value.length && el.value === pendingAfter && el.value.length < 19
-          && (el.name === 'student_number' || (el.value.match(/-/g) || []).length < 2)) {
-        el.setRangeText('-', el.selectionStart, el.selectionEnd, 'end');
-      }
-      pendingAfter = null;
-    });
     el.addEventListener('input', () => {
       let separators = 0;
-      const value = el.value.replace(/\s/g, '').replace(/^-+|-+$/g, '').replace(/-+/g, () =>
-        el.name === 'student_number' || ++separators <= 2 ? '-' : '');
-      if (el.value !== value) el.value = value;
+      const value = el.value.replace(/^-+/, '').replace(/-+/g, () => ++separators <= 2 ? '-' : '');
+      if (value !== el.value) el.value = value;
     });
-    el.addEventListener('blur', () => { pendingAfter = null; });
   });
   document.querySelectorAll('[data-staff-names] input[data-format="name"]').forEach(el => {
     el.addEventListener('input', () => { el.value = el.value.replace(/[^\p{L} ]/gu, ''); });
@@ -200,7 +183,7 @@
     idnumber: (v, el) => {
       v = v.trim();
       if (!v) return `Please enter your ${labelOf(el)}.`;
-      return /^[A-Za-z0-9-]{3,20}$/.test(v) ? '' : '3-20 characters: letters, numbers and hyphens only.';
+      return /^(?=.{3,20}$)(?=.*[0-9])[A-Za-z0-9]+(?:-[A-Za-z0-9]+){0,2}$/.test(v) ? '' : '3-20 characters: letters, numbers and hyphens only.';
     },
     dept: (v, el) => {
       v = v.trim().replace(/\s+/g, ' ');

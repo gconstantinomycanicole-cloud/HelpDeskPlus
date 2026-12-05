@@ -5,6 +5,7 @@
 {% block page_title %}Profile Settings{% endblock %}
 {% block page %}
 <div class="panels">
+    <div class="stack-col">
     <section class="panel">
         <h3>Edit your profile</h3>
         {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
@@ -20,10 +21,16 @@
             {% endif %}
             <div class="btn-row">
                 <button type="submit" class="btn btn-primary">Save Changes</button>
+                <a class="btn btn-ghost" href="{{ url_for('account.profile') }}">Cancel changes</a>
             </div>
         </form>
     </section>
-
+        <section class="panel">
+            <h3>Password</h3>
+            <p class="lead" style="margin-bottom:14px">To change your password, confirm your current one and we will email a confirmation link to {{ masked_email }}.</p>
+            <a class="btn btn-ghost" href="{{ url_for('account.password') }}">Change password</a>
+        </section>
+    </div>
     <div class="stack-col">
         <section class="panel">
             <h3>Your account</h3>
@@ -37,11 +44,7 @@
             </dl>
             <p class="hint">Your username, email and ID can only be changed by an administrator.</p>
         </section>
-        <section class="panel">
-            <h3>Password</h3>
-            <p class="lead" style="margin-bottom:14px">To change your password, confirm your current one and we will email a confirmation link to {{ masked_email }}.</p>
-            <a class="btn btn-ghost" href="{{ url_for('account.password') }}">Change password</a>
-        </section>
+
         <section class="panel danger-zone">
             <h3>Delete my account</h3>
             {% if role == 'ADMIN' %}

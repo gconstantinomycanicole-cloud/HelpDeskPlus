@@ -1,4 +1,5 @@
 """Administrator pages: users, categories, reports, settings, activity log."""
+from calendar import monthrange
 import csv
 import io
 import os
@@ -821,6 +822,38 @@ def compute_report(rows, start=None, end=None):
     }
 
 
+def daily_counts(start, end):
+    tz = local_tz()
+    lo = datetime.combine(start, datetime.min.time(), tzinfo=tz)
+    hi = datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=tz)
+    counts = {start + timedelta(days=i): 0 for i in range((end-start).days + 1)}
+    offset = 0
+    while True:
+        rows = (db().table("tickets").select("created_at").gte("created_at",lo.isoformat()).lt("created_at",hi.isoformat())
+                .order("created_at").order("ticket_id").range(offset,offset+499).execute().data or [])
+        for row in rows:
+            day = parse_ts(row["created_at"]).astimezone(tz).date()
+            counts[day] += 1
+        if len(rows) < 500:
+            return list(counts.items())
+        offset += len(rows)
+
+@bp.get("/reports/daily")
+@role_required(ROLE_ADMIN)
+def daily_report():
+    today = datetime.now(local_tz()).date()
+    first = today.replace(day=1)
+    last = today.replace(day=monthrange(today.year,today.month)[1])
+    try:
+        start = datetime.strptime(request.args.get("daily_start",first.isoformat()),"%Y-%m-%d").date()
+        end = datetime.strptime(request.args.get("daily_end",last.isoformat()),"%Y-%m-%d").date()
+        if not 0 <= (end-start).days <= 365:
+            raise ValueError
+    except ValueError:
+        flash("Choose an end date on or after the start, within 366 days.", "error")
+        start, end = first, last
+    return render_template("daily_report.html", days=daily_counts(start,end), start=start, end=end)
+
 @bp.route("/reports")
 @role_required(ROLE_ADMIN)
 def reports():
@@ -831,8 +864,15 @@ def reports():
         current_app.logger.exception("Report failed")
         rows = []
         flash("Could not load the report data.", "error")
+    first = datetime.now(local_tz()).date().replace(day=1)
+    try:
+        preview = daily_counts(first, first + timedelta(days=4))
+    except Exception:
+        current_app.logger.exception("Daily ticket preview failed")
+        preview = []
+        flash("Daily ticket counts could not be loaded.", "error")
     return render_template(
-        "admin_reports.html", r=compute_report(rows, start, end), start=start, end=end,
+        "admin_reports.html", daily_preview=preview, r=compute_report(rows, start, end), start=start, end=end,
         recent=rows[:25], generated=fmt_dt(now_iso()), tz=tz_label(),
     )
 

@@ -147,3 +147,7 @@ img, video, canvas { max-width: 100%; }
   .equipment-fields .campus-location { grid-column:1/-1; }
 }
 @media(max-width:580px) { .dashboard-tickets .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+.otp-digits { margin-inline:auto; }
+.daily-counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); padding:0; gap:.6rem; list-style:none; }
+.daily-counts li { display:flex; justify-content:space-between; gap:1rem; padding:.75rem; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); }

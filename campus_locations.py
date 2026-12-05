@@ -13,17 +13,17 @@ def location_text(row):
         raise ValueError("Choose a building.")
     if building == "Others":
         building = custom_name(row.get("building_other", ""))
-    if kind == "Com Lab" and re.fullmatch(r"[0-9]", number):
+    if kind == "Com Lab" and re.fullmatch(r"[0-9]{3}", number):
         return f"{building}, Com Lab {number}"
     if kind not in ("Faculty", "Office"):
-        raise ValueError("Select a destination and enter its number. Computer labs use one digit.")
+        raise ValueError("Select a destination and enter its number. Computer labs use exactly three digits (e.g. 001).")
     name = row.get(kind.lower(), "")
     if name == "Others":
         name = custom_name(row.get("custom_unit", ""))
     elif name not in (FACULTIES if kind == "Faculty" else OFFICES):
         raise ValueError("Choose the faculty or office.")
-    if not re.fullmatch(r"[0-9]{1,3}", number):
-        raise ValueError("Use one to three digits for the unit number.")
+    if not re.fullmatch(r"[0-9]{3}", number):
+        raise ValueError("Use exactly three digits for the unit number.")
     value = f"{building}, {kind}: {name}, Unit {number}"
     if len(value) > 120:
         raise ValueError("Keep the full location within 120 characters.")
@@ -40,12 +40,12 @@ def location_fields(text):
         return {}
     known = next((b for b in BUILDINGS if b.casefold() == building.casefold()), "Others")
     row = {"building":known, "building_other":building if known == "Others" else ""}
-    lab = re.fullmatch(r"Com Lab ([0-9])", tail)
+    lab = re.fullmatch(r"Com Lab ([0-9]{1,3})", tail)
     if lab:
-        return dict(row,destination="Com Lab",unit=lab[1])
+        return dict(row,destination="Com Lab",unit=lab[1].zfill(3))
     dest = re.fullmatch(r"(Office|Faculty): (.+), Unit ([0-9]{1,3})", tail)
     if not dest:
         return {}
     kind,name,num = dest.groups()
     listed = name in (FACULTIES if kind == "Faculty" else OFFICES)
-    return dict(row,destination=kind,unit=num,custom_unit="" if listed else name,**{kind.lower():name if listed else "Others"})
+    return dict(row,destination=kind,unit=num.zfill(3),custom_unit="" if listed else name,**{kind.lower():name if listed else "Others"})

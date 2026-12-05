@@ -74,9 +74,10 @@
     <section class="panel"><h3>Equipment reported most</h3>{{ bars(r.top_assets, r.total) }}
         <p class="hint">Equipment that keeps appearing here may need repair or replacement.</p></section>
 </div>
-{% if r.per_day %}
-<section class="panel" style="margin-top:16px"><h3>Tickets per day</h3>{{ bars(r.per_day, (r.per_day|map(attribute=1)|max) or 1) }}</section>
-{% endif %}
+<section class="panel" style="margin-top:16px">
+    <div class="panel-head"><h3>Tickets per day</h3><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="{{ url_for('admin.daily_report') }}">See all</a></div>
+    {% with days=daily_preview %}{% include "_daily_counts.html" %}{% endwith %}
+</section>
 
 <section class="panel" style="margin-top:16px">
     <h3>Latest tickets in this period</h3>

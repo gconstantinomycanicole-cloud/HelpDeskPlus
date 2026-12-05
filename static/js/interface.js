@@ -112,7 +112,7 @@ document.querySelectorAll('[data-campus-location]').forEach(group => {
       custom_unit: building && ['Faculty','Office'].includes(dest) && selected === 'Others', unit: building && dest};
     for (const label of group.querySelectorAll('[data-show]')) label.hidden = !visible[label.dataset.show];
     const unit = field('unit');
-    unit.maxLength = dest === 'Com Lab' ? 1 : 3;
+    unit.required = Boolean(building && dest);
     unit.value = unit.value.replace(/\D/g,'').slice(0,unit.maxLength);
     group.querySelector('[data-unit-label]').textContent = dest === 'Com Lab' ? 'Computer lab number' : 'Unit number';
     if (preview) {

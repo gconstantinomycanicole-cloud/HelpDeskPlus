@@ -107,13 +107,23 @@ def inject_globals():
             "role_label": role_label(profile),
             "unread": unread_count(profile["user_id"]),
         }
+    banners = active_announcements() if profile else []
+    answered = set()
+    if banners and nav_user["role"] == ROLE_REQUESTER:
+        try:
+            votes = (get_admin_client().table("announcement_votes").select("announcement_id")
+                     .eq("user_id",profile["user_id"]).in_("announcement_id",[a["announcement_id"] for a in banners]).execute())
+            answered = {v["announcement_id"] for v in votes.data or []}
+        except Exception:
+            app.logger.exception("Could not load announcement feedback status")
     return {
+        "answered_announcements": answered,
         "current_year": datetime.now().year,
         "nav_user": nav_user,
         "read_only_admin": bool(profile and is_read_only_admin(profile)),
         "user_types": USER_TYPES,
         "csp_nonce": g.get("csp_nonce", ""),
-        "announcements": active_announcements() if profile else [],
+        "announcements": banners,
         "tz_name": tz_label() if profile else "",
     }
 
