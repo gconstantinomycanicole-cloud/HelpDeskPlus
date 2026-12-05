@@ -13,10 +13,8 @@
             {{ select_field('asset_type', 'Type', type_options, selected=values.asset_type, error=errors.asset_type, rule='selectreq', placeholder='Select a type') }}
             {{ select_field('status', 'Status', ASSET_STATUSES, selected=values.status, error=errors.status, rule='selectreq', placeholder='Select a status') }}
         </div>
-        <div class="form-grid"><label>Building<select name="building">
-            <option value="">{{ editing.location or 'Choose building' }}</option>
-            {% for b in buildings %}<option {{ 'selected' if b == values.building }}>{{ b }}</option>{% endfor %}
-        </select></label><label>Computer lab<input name="lab" value="{{ values.lab }}" data-lab inputmode="numeric" pattern="[0-9]" placeholder="1" maxlength="1"></label></div>
+        {% from '_campus_location.html' import picker %}
+        {{ picker(values,editing.location) }}
         {{ textarea_field('notes', 'Note (optional)', value=values.notes or '', error=errors.notes, validate='', minlen=0, maxlen=25, rows=2) }}
         <div class="btn-row">
             <button type="submit" class="btn btn-primary">Save Equipment</button>

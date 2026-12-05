@@ -80,7 +80,7 @@
             </div>
         </header>
 
-        <main class="page"{% if read_only_admin and ep not in ('account.password', 'account.notifications') %} data-view-only{% endif %}>
+        <main class="page"{% if read_only_admin and ep not in ('account.password', 'account.notifications', 'assets.new', 'assets.bulk_import', 'assets.edit') %} data-view-only{% endif %}>
             {% include "_announcements.html" %}
             {% include "_flash.html" %}
             {% block page %}{% endblock %}

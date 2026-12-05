@@ -473,9 +473,14 @@ def closure_add():
     elif len(reason) > 80:
         flash("Please keep the reason under 80 characters.", "error")
     else:
-        db().table("office_closures").upsert(
-            {"closure_date": day.isoformat(), "reason": reason, "created_by": actor()},
-            on_conflict="closure_date").execute()
+        try:
+            db().table("office_closures").upsert(
+                {"closure_date": day.isoformat(), "reason": reason, "created_by": actor()},
+                on_conflict="closure_date").execute()
+        except Exception:
+            current_app.logger.exception("Saving closed day failed")
+            flash("Could not save the closed day. Check the date and try again.", "error")
+            return redirect(url_for("admin.hours", _anchor="closed-days"))
         cache_drop("closures")
         audit(actor(), "OFFICE_CLOSURE_ADDED", "settings", day.isoformat(), reason=reason)
         flash(f"{day.strftime('%A, %b %d, %Y').replace(' 0', ' ')} is now a closed day.", "success")
@@ -557,7 +562,7 @@ def staff_new():
             employee_id = affiliation.get("id_number", "")
         elif kind != "ICT_STAFF":
             errors["user_type"] = "Select an account type."
-        elif not valid_employee_id(employee_id):
+        elif f.get("employee_id","") != f.get("employee_id","").strip() or not valid_employee_id(employee_id):
             errors["employee_id"] = "Enter an employee ID with 3-20 letters, numbers or hyphens, including a number."
 
         if not username:
@@ -1230,15 +1235,28 @@ def health():
 @bp.route("/audit")
 @role_required(ROLE_ADMIN)
 def audit_log():
-    rows = (
-        db().table("audit_logs").select("*")
-        .order("created_at", desc=True).limit(150).execute()
-    ).data or []
+    action = re.sub(r"[^A-Za-z0-9_ ]", "", request.args.get("action", ""))[:80].strip()
+    day = request.args.get("date", "").strip()
+    page = max(1, request.args.get("page", 1, type=int))
+    query = db().table("audit_logs").select("*", count="exact")
+    if action:
+        query = query.ilike("action", "%" + action.upper().replace(" ", "_") + "%")
+    if day:
+        try:
+            start = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=local_tz())
+            query = query.gte("created_at", start.isoformat()).lt("created_at", (start + timedelta(days=1)).isoformat())
+        except ValueError:
+            flash("Choose a valid activity date.", "error")
+            day = ""
+    offset = (page - 1) * PAGE_SIZE
+    result = query.order("created_at", desc=True).order("log_id", desc=True).range(offset, offset + PAGE_SIZE - 1).execute()
+    rows = result.data or []
     people = names_for([r["actor_id"] for r in rows])
-    return render_template("admin_audit.html", rows=rows, people=people)
+    return render_template("admin_audit.html", rows=rows, people=people, action=action, day=day,
+                           page=page, pages=max(1, ((result.count or 0)+PAGE_SIZE-1)//PAGE_SIZE))
 
 @bp.post("/announcements/<int:announcement_id>/vote")
-@login_required
+@role_required(ROLE_REQUESTER)
 def announcement_vote(announcement_id):
     answer = request.form.get("helpful")
     if answer not in ("yes", "no") or not any(a["announcement_id"] == announcement_id for a in active_announcements()):

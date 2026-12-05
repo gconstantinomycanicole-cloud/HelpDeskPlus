@@ -1,4 +1,5 @@
 """Equipment registry with QR labels. Scan a label, report a problem in seconds."""
+from campus_locations import BUILDINGS, FIELDS, location_text, location_fields
 import uuid
 import io
 import os
@@ -56,7 +57,7 @@ def index():
     if status in ASSET_STATUSES:
         query = query.eq("status", status)
     if q:
-        query = query.or_(f"asset_tag.ilike.%{q}%,name.ilike.%{q}%,location.ilike.%{q}%")
+        query = query.or_(f"asset_tag.ilike.%{q}%,asset_type.ilike.%{q}%,location.ilike.%{q}%")
     offset = (page - 1) * PAGE_SIZE
     result = query.order("asset_tag").range(offset, offset + PAGE_SIZE - 1).execute()
     rows = result.data or []
@@ -98,22 +99,19 @@ def detail(asset_id):
 def edit(asset_id):
     asset = load_asset(asset_id)
     original_place = asset.get("location") or ""
-    building, _, lab = original_place.partition(", ")
-    building = next((b for b in BUILDINGS if building.casefold() == b.casefold()), "")
-    known = building and (not lab or re.fullmatch(r"Com Lab [0-9]", lab))
-    values = dict(asset, building=building if known else "", lab=lab.removeprefix("Com Lab ") if known else "")
+    values = dict(asset, **location_fields(original_place))
     errors = {}
     if request.method == "POST":
-        for key in ("asset_type","status","building","lab","notes"):
+        for key in ("asset_type", "status", "notes", *FIELDS):
             values[key] = request.form.get(key, "")
         if values["asset_type"] not in ASSET_TYPES or values["status"] not in ASSET_STATUSES:
             errors["form"] = "Choose a listed equipment type and status."
-        if not known and not values["building"] and not values["lab"]:
-            location = original_place
-        elif values["building"] in BUILDINGS and re.fullmatch(r"[0-9]?", values["lab"]):
-            location = values["building"] + (", Com Lab " + values["lab"] if values["lab"] else "")
-        else:
-            errors["form"] = "Choose a building and enter a single lab digit if applicable."
+        location = original_place
+        if values["building"] or not original_place:
+            try:
+                location = location_text(values)
+            except ValueError as exc:
+                errors["form"] = str(exc)
         if len(values["notes"]) > 25 and values["notes"] != asset.get("notes"):
             errors["form"] = "Use at most 25 characters in a new note."
         if not errors:
@@ -194,7 +192,6 @@ def labels():
                     headers={"Content-Disposition": "inline; filename=helpdesk-qr-labels.pdf"})
 
 
-BUILDINGS = ("Acad BLDG", "Tech BLDG", "Admin BLDG", "Civil Tech BLDG", "TE BLDG", "Others")
 
 @bp.route("/import", methods=["GET", "POST"])
 @role_required(ROLE_STAFF, ROLE_ADMIN)
@@ -205,22 +202,25 @@ def bulk_import():
 def equipment_entry(limit):
     rows, error = [{} for _ in range(limit)], ""
     if request.method == "POST":
-        fields = ("asset_type", "building", "lab", "notes")
+        fields = ("asset_type", "status", "notes", *FIELDS)
         columns = [request.form.getlist(k) for k in fields]
         if not 1 <= len(columns[0]) <= limit or len({len(c) for c in columns}) != 1:
             abort(400)
         rows = [dict(zip(fields, row)) for row in zip(*columns)]
         records = []
         for n, row in enumerate(rows, 1):
-            if not any(row.values()):
+            if not any(v for k,v in row.items() if k != "status") and row["status"] in ("","ACTIVE"):
                 continue
-            if (row["asset_type"] not in ASSET_TYPES or row["building"] not in BUILDINGS
-                    or not re.fullmatch(r"[0-9]?", row["lab"]) or len(row["notes"]) > 25):
-                error = f"Row {n}: choose a type and building, enter a single lab digit if applicable, and keep notes within 25 characters."
+            try:
+                location = location_text(row)
+                if row["asset_type"] not in ASSET_TYPES or row["status"] not in ASSET_STATUSES or len(row["notes"]) > 25:
+                    raise ValueError("Choose a type and status and keep the note within 25 characters.")
+            except ValueError as exc:
+                error = f"Row {n}: {exc}"
                 break
             records.append({"asset_tag":"MPC-" + uuid.uuid4().hex[:16].upper(), "name":row["asset_type"],
-                            "asset_type":row["asset_type"], "location":row["building"] + (", Com Lab " + row["lab"] if row["lab"] else ""),
-                            "status":"ACTIVE", "notes":row["notes"] or None})
+                            "asset_type":row["asset_type"], "location":location,
+                            "status":row["status"], "notes":row["notes"] or None})
         if not records and not error:
             error = "Complete at least one equipment entry."
         rows.extend({} for _ in range(limit - len(rows)))
@@ -230,3 +230,28 @@ def equipment_entry(limit):
             flash(f"{len(saved)} equipment records added. Their QR labels are ready.", "success")
             return redirect(url_for("assets.detail",asset_id=saved[0]["asset_id"]) if len(saved)==1 else url_for("assets.index"))
     return render_template("assets_import.html", rows=rows, limit=limit, error=error, buildings=BUILDINGS, types=ASSET_TYPES)
+
+@bp.get("/inventory")
+@role_required(ROLE_STAFF, ROLE_ADMIN)
+def inventory():
+    groups = {}
+    offset = 0
+    while True:
+        rows = (db().table("assets").select("asset_id,asset_tag,asset_type,location,status")
+                .order("asset_id").range(offset, offset+499).execute().data or [])
+        for item in rows:
+            location = item.get("location") or ""
+            building = location.partition(", ")[0] or "Unspecified"
+            building = next((b for b in BUILDINGS if b.casefold() == building.casefold()), building)
+            groups.setdefault(building, []).append(item)
+        if len(rows) < 500:
+            break
+        offset += len(rows)
+    building = request.args.get("building", "")
+    status = request.args.get("status", "")
+    selected = groups.get(building, []) if building else [item for items in groups.values() for item in items]
+    totals = {key:sum(item["status"] == key for item in selected) for key in ASSET_STATUSES}
+    listing = {b:[item for item in items if not status or item["status"] == status]
+               for b,items in sorted(groups.items()) if not building or b == building}
+    return render_template("inventory.html", buildings=sorted(groups), listing=listing, totals=totals,
+                           building=building,status=status)

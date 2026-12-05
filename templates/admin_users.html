@@ -55,26 +55,26 @@
 
 <div class="table-wrap">
     {% if users %}
-    <table class="table">
+    <table class="table account-table">
         <thead>
             <tr><th>Name</th><th>Email</th><th>Type</th><th>Department</th><th>Status</th><th>Registered</th><th>Actions</th></tr>
         </thead>
         <tbody>
         {% for u in users %}
             <tr>
-                <td><strong>{% if read_only_admin and status_of(u) == 'DELETED' %}<a href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ u.full_name }}</a>{% else %}{{ u.full_name }}{% endif %}</strong><small>@{{ u.username }}</small></td>
-                <td>{{ u.email }}</td>
-                <td>{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
-                <td>{{ u.department or '-' }}<small>{{ u.year_level or '' }}</small></td>
-                <td>
+                <td data-label="Name"><strong>{% if read_only_admin and status_of(u) == 'DELETED' %}<a href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ u.full_name }}</a>{% else %}{{ u.full_name }}{% endif %}</strong><small>@{{ u.username }}</small></td>
+                <td data-label="Email">{{ u.email }}</td>
+                <td data-label="Type">{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
+                <td data-label="Department">{{ u.department or '-' }}<small>{{ u.year_level or '' }}</small></td>
+                <td data-label="Status">
                     {% if u.awaiting_email %}
                         <span class="badge badge-pending">Awaiting email</span><small>Link not opened yet</small>
                     {% else %}
                         <span class="badge badge-{{ status_of(u)|lower }}">{{ status_of(u)|capitalize }}</span>
                     {% endif %}
                 </td>
-                <td>{{ u.created_at|dday }}</td>
-                <td class="actions-cell">
+                <td data-label="Registered">{{ u.created_at|dday }}</td>
+                <td data-label="Actions" class="actions-cell">
                     <div class="user-actions">
                         <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ 'View' if read_only_admin else 'Edit' }}</a>
                         {% if not read_only_admin %}

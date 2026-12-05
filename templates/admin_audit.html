@@ -2,7 +2,8 @@
 {% block title %}Activity Log{% endblock %}
 {% block page_title %}Activity Log{% endblock %}
 {% block page %}
-<div class="greeting"><h2>Activity log</h2><p>The latest 150 administrator and security actions.</p></div>
+<div class="greeting"><h2>Activity log</h2></div>
+<form class="filters"><label>Action<input name="action" value="{{ action }}" placeholder="e.g. Account created"></label><label>Activity date<input type="date" name="date" value="{{ day }}"></label><button class="btn btn-primary">Filter</button><a href="{{ url_for('admin.audit_log') }}">Reset</a></form>
 <div class="table-wrap">
     {% if rows %}
     <table class="table">
@@ -22,4 +23,5 @@
     </table>
     {% else %}<p class="empty">Nothing has been logged yet.</p>{% endif %}
 </div>
+{% from "_ticket_macros.html" import pager %}{{ pager('admin.audit_log', page, pages, {'action':action,'date':day}) }}
 {% endblock %}

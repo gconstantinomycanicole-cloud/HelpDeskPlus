@@ -1,0 +1,12 @@
+{% macro picker(row, previous='') %}
+<fieldset class="campus-location" data-campus-location><legend>Location</legend>
+{% if previous %}<p class="hint">Current location: {{ previous }}. Leave the building blank to keep it.</p>{% endif %}
+<label>Building<select name="building"><option value="">Choose building</option>{% for b in buildings_list %}<option {{ 'selected' if b == row.building }}>{{ b }}</option>{% endfor %}</select></label>
+<label data-show="building_other">Other building<input name="building_other" maxlength="65" value="{{ row.building_other }}"></label>
+<label data-show="destination">Destination<select name="destination"><option value="">Choose destination</option>{% for v in ('Com Lab','Faculty','Office') %}<option {{ 'selected' if row.destination == v }}>{{ v }}</option>{% endfor %}</select></label>
+{% for key,label,opts in [('faculty','Faculty',faculties_list),('office','Office',offices_list)] %}
+<label data-show="{{ key }}">{{ label }}<select name="{{ key }}"><option value="">Choose {{ key }}</option>{% for v in opts %}<option {{ 'selected' if row.get(key) == v }}>{{ v }}</option>{% endfor %}<option value="Others" {{ 'selected' if row.get(key) == 'Others' }}>Others, please specify</option></select></label>
+{% endfor %}
+<label data-show="custom_unit">Please specify<input name="custom_unit" maxlength="65" value="{{ row.custom_unit }}"></label>
+<label data-show="unit"><span data-unit-label>Unit number</span><input name="unit" inputmode="numeric" maxlength="3" value="{{ row.unit }}"></label>
+</fieldset>{% endmacro %}

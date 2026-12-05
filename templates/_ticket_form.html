@@ -17,9 +17,9 @@
     </div>
 
     <div class="form-grid">
-        {{ field('location', 'Location of the Problem', value=values.location, error=errors.location,
-                 placeholder='e.g. Room 301, ELX Building', validate='text', fmt='sentence',
-                 maxlength=120, minlen=2, hint='Building, room or office where the problem is.') }}
+        {% from '_campus_location.html' import picker %}
+        {{ picker(request.form if request.method == 'POST' else location_fields(values.location), values.location if values.asset_tag else '') }}
+        <input type="hidden" id="location" value="{{ values.location }}"><p class="error-text">{{ errors.location }}</p>
         {{ field('asset_tag', 'Equipment Tag (optional)', value=values.asset_tag, error=errors.asset_tag,
                  placeholder='e.g. PC-LAB1-05', validate='', fmt='tag', maxlength=40,
                  hint='Printed on the QR label stuck on the equipment.') }}

@@ -96,3 +96,54 @@ img, video, canvas { max-width: 100%; }
 .equipment-fields :is(select,input), .affiliation-picker :is(select,input) { width:100%; min-width:0; margin-top:.35rem; }
 @media(max-width:1050px) { .manage-split { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:640px) { .equipment-fields,.equipment-fields.single { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+/* Campus interface palette and fluid work areas. */
+:root {
+  --navy:#272a39; --navy-deep:#171b24; --gold:#00e6ed; --gold-soft:#d8f8f8; --gold-ink:#07545a; --gold-line:#8edee1;
+  --bg:#edf5f5; --surface:#fff; --surface-2:#f4f9f9; --ink:#252936; --muted:#4e6166;
+  --line:#c5d7d9; --tint:#daeeee; --link:#065b63; --link-hover:#073c42;
+  --primary:#05e5eb; --primary-hover:#00cbd2; --on-primary:#18272e; --input-line:#9eb7bb;
+  --ring:rgba(0,137,149,.22); --info:#15525c; --info-bg:#e0f5f5; --info-line:#a7dbdc;
+}
+:root[data-theme="dark"] {
+  --bg:#151a21; --surface:#242936; --surface-2:#2d3440; --ink:#edf6f7; --muted:#b4c7cb; --line:#45565f;
+  --tint:#30474e; --link:#68eff1; --link-hover:#b7ffff; --primary:#08dbe1; --primary-hover:#43eff0;
+  --input-bg:#1c232c; --input-line:#58717a; --disabled-bg:#303942; --placeholder:#acbfc2;
+  --gold-soft:#233f46; --gold-ink:#9eedee; --info:#b9f4f4; --info-bg:#254047; --info-line:#386069;
+}
+:root:not([data-theme="dark"]) :is(.brand-panel,.hero,.sidebar) { background:linear-gradient(155deg,#b7d6da,#e9f4f5); color:var(--ink); }
+:root[data-theme="dark"] :is(.brand-panel,.hero,.sidebar) { background:linear-gradient(150deg,#28323b,#181b26); }
+:root .btn-primary,:root .btn-gold { background:var(--primary); color:var(--on-primary); border-color:transparent; }
+:root .btn-primary:hover,:root .btn-gold:hover { background:var(--primary-hover); color:var(--on-primary); }
+:root .side-nav a.active { box-shadow:inset 3px 0 #00bfc8; background:var(--tint); color:var(--ink); }
+.page { max-width:none; width:100%; padding:clamp(14px,1.9vw,32px); }
+.content,.dashboard-tickets,.dashboard-approvals,.manage-split > * { min-width:0; }
+.admin-overview { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:1rem; align-items:start; }
+.dashboard-tickets .stats { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.admin-overview .table { table-layout:fixed; }
+.manage-split { grid-template-columns:minmax(0,2.25fr) minmax(270px,1fr); }
+.list-pane .table,.fit-table { width:100%; table-layout:fixed; min-width:0; }
+.page .table :is(th,td) { white-space:normal; overflow-wrap:anywhere; padding:clamp(5px,.65vw,12px); }
+.page .table .user-actions { flex-wrap:wrap; gap:.25rem; }
+.page .table .btn { max-width:100%; white-space:normal; }
+.page .account-table td.actions-cell { white-space:normal; }
+.page .settings-grid { width:100%; max-width:none; }
+.campus-location { min-width:0; border:1px solid var(--line); border-radius:9px; padding:.6rem .8rem; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr)); gap:.5rem; }
+.campus-location legend { color:var(--muted); font-weight:600; }
+.campus-location input,.campus-location select { width:100%; min-width:0; }
+.equipment-fields, .equipment-fields.single { grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,3fr) minmax(0,1fr); align-items:start; }
+.page:has(.equipment-fields) .form-panel-wide { width:100%; max-width:none; }
+@media(max-width:1100px) {
+  .list-pane .account-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .list-pane .account-table tbody,.list-pane .account-table tr { display:block; }
+  .list-pane .account-table tr { border-bottom:2px solid var(--line); }
+  .list-pane .account-table td { display:grid; grid-template-columns:6rem minmax(0,1fr); gap:.35rem; }
+  .account-table td::before { content:attr(data-label); font-weight:600; }
+  .account-table td small { grid-column:2; }
+}
+@media(max-width:850px) {
+  .admin-overview,.manage-split { grid-template-columns:minmax(0,1fr); }
+  .equipment-fields,.equipment-fields.single { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .equipment-fields .campus-location { grid-column:1/-1; }
+}
+@media(max-width:580px) { .dashboard-tickets .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }

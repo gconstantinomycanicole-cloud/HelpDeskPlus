@@ -4,9 +4,9 @@
 {% block page_title %}Equipment{% endblock %}
 {% block page %}
 <div class="page-head">
-    <div class="greeting" style="margin:0"><h2>{{ a.name }}</h2><p>{{ a.asset_tag }} &middot; {{ a.asset_type }} &middot; {{ a.location or 'No location' }}</p></div>
+    <div class="greeting" style="margin:0"><h2>{{ a.asset_type }}</h2><p>{{ a.asset_tag }} &middot; {{ a.asset_type }} &middot; {{ a.location or 'No location' }}</p></div>
     <div class="actions">
-        {% if not read_only_admin %}<a class="btn btn-ghost" href="{{ url_for('assets.edit', asset_id=a.asset_id) }}">Edit</a>{% endif %}
+        <a class="btn btn-ghost" href="{{ url_for('assets.edit', asset_id=a.asset_id) }}">Edit</a>
         <a class="btn btn-primary" target="_blank" href="{{ url_for('assets.labels', id=a.asset_id) }}">Print QR label</a>
     </div>
 </div>

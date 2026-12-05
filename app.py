@@ -61,7 +61,9 @@ if app.secret_key == "local-development-key-change-before-deployment":
 # ------------------------------------------------------------------ #
 #  Template helpers                                                  #
 # ------------------------------------------------------------------ #
+from campus_locations import BUILDINGS, FACULTIES, OFFICES, location_fields
 app.jinja_env.globals.update(
+    buildings_list=BUILDINGS, faculties_list=FACULTIES, offices_list=OFFICES, location_fields=location_fields,
     affiliation_options=affiliation_options,
     role_of=role_of, status_of=status_of, role_label=role_label,
     csrf_token=csrf_token, fmt_hours=fmt_hours,

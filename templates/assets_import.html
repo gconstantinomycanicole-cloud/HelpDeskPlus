@@ -1,4 +1,5 @@
 {% extends "app_base.html" %}
+{% from '_campus_location.html' import picker %}
 {% block title %}{{ 'Add equipment' if limit == 1 else 'Add many equipment items' }}{% endblock %}
 {% block page_title %}Campus equipment{% endblock %}
 {% block page %}
@@ -10,8 +11,8 @@
 {% for row in rows %}
 <div class="equipment-fields {{ 'single' if limit == 1 }}">
 <label>Equipment type<select name="asset_type" {{ 'required' if limit == 1 }}><option value="">Select type</option>{% for t in types %}<option {{ 'selected' if row.asset_type == t }}>{{ t }}</option>{% endfor %}</select></label>
-<label>Building<select name="building" {{ 'required' if limit == 1 }}><option value="">Select building</option>{% for b in buildings %}<option {{ 'selected' if row.building == b }}>{{ b }}</option>{% endfor %}</select></label>
-<label>Computer lab <small>(if applicable)</small><input data-lab name="lab" maxlength="1" pattern="[0-9]" inputmode="numeric" placeholder="1" value="{{ row.lab }}"></label>
+<label>Status<select name="status">{% for k,label in ASSET_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if row.status == k }}>{{ label }}</option>{% endfor %}</select></label>
+{{ picker(row) }}
 <label>Note <small>(optional)</small><input name="notes" maxlength="25" value="{{ row.notes }}"></label>
 </div>
 {% endfor %}

@@ -10,6 +10,7 @@ from flask import (
     request, session, url_for,
 )
 
+from campus_locations import location_text
 from core import *  # noqa: F401,F403
 
 bp = Blueprint("tickets", __name__)
@@ -238,7 +239,7 @@ def queue():
         return render_list("queue", "All Tickets",
                            "Review, assign and follow every ticket.", "all")
     return render_list("queue", "Ticket Queue",
-                       "Pick up new tickets. Most urgent first, then oldest. Tickets that wait too long move up.", "unassigned")
+                       "Pick up new tickets. Most urgent first, then oldest. Tickets that wait too long move up.", "all")
 
 
 @bp.route("/assigned")
@@ -266,14 +267,18 @@ def parse_ticket_form(form, category_map):
             if not asset:
                 errors["asset_tag"] = ("We could not find that asset tag. Check the label "
                                        "on the equipment, or leave this empty.")
-    location = cap_first(form.get("location", ""))
-    if not location and asset and asset.get("location"):
+    location = ""
+    if asset and asset.get("location") and not form.get("building"):
         location = asset["location"]
+    else:
+        try:
+            location = location_text(form)
+        except ValueError as exc:
+            errors["location"] = str(exc)
 
     values = {"title": title, "location": location, "description": description,
               "priority": priority, "category_id": category, "asset_tag": tag}
     check_text(errors, "title", title, "ticket title", 5, 120)
-    check_text(errors, "location", location, "location", 2, 120)
     check_text(errors, "description", description, "description", 10, 4000)
     if category not in category_map:
         errors["category_id"] = "Please select a category."

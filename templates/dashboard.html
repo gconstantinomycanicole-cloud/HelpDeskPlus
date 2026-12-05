@@ -91,6 +91,7 @@
 
 {# ================= ADMIN ================= #}
 {% else %}
+    <div class="admin-overview"><div class="dashboard-tickets">
     <section class="stats" aria-label="System summary">
         {% include "_duty.html" %}
         <div class="stat"><a href="{{ url_for('tickets.queue', status='ACTIVE') }}"><div class="num">{{ stats.open }}</div><div class="lbl">Active tickets</div></a></div>
@@ -114,15 +115,13 @@
     </style>
 
 
-    {{ hotspot_panel(hotspots) }}
-
-    <div class="panels" style="margin-bottom:16px">
     <section class="panel">
         <div class="panel-head"><h3>Latest tickets</h3>
             <a class="btn btn-sm btn-ghost" href="{{ url_for('tickets.queue') }}">All tickets</a></div>
         {{ ticket_table(recent, true) }}
     </section>
-        <section class="panel">
+    {{ hotspot_panel(hotspots) }}
+    </div><section class="panel dashboard-approvals">
             <div class="panel-head"><h3>Waiting for approval</h3>
                 <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.users', status='PENDING') }}">View all</a></div>
             {% if pending %}

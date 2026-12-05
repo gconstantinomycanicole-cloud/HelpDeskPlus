@@ -5,14 +5,14 @@
 {% block page %}
 <div class="page-head">
     <div class="greeting" style="margin:0"><h2>Campus equipment</h2><p>Every item gets a QR label. Anyone can scan it to report a problem in seconds, and you see each item's history.</p></div>
-    {% if not read_only_admin %}<div class="actions">
+    <div class="actions"><a class="btn btn-ghost" href="{{ url_for('assets.inventory') }}">Inventory by building</a>
         <a class="btn btn-ghost" href="{{ url_for('assets.bulk_import') }}">Add many</a>
         <a class="btn btn-primary" href="{{ url_for('assets.new') }}">Add equipment</a>
-    </div>{% endif %}
+    </div>
 </div>
 
 <form class="filters" method="GET" action="{{ url_for('assets.index') }}">
-    <input type="search" name="q" value="{{ q }}" placeholder="Search tag, name or location" aria-label="Search equipment">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search tag, type or location" aria-label="Search equipment">
     <select name="status" aria-label="Status">
         <option value="">All statuses</option>
         {% for k, v in ASSET_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}
@@ -24,13 +24,13 @@
     <div class="table-wrap">
     {% if rows %}
         <table class="table">
-            <thead><tr><th><span class="sr-only">Select</span></th><th>Tag</th><th>Name</th><th>Type</th><th>Location</th><th>Status</th></tr></thead>
+            <thead><tr><th><span class="sr-only">Select</span></th><th>Tag</th><th>Type</th><th>Location</th><th>Status</th></tr></thead>
             <tbody>
             {% for a in rows %}
                 <tr>
                     <td><input type="checkbox" name="id" value="{{ a.asset_id }}" aria-label="Select {{ a.asset_tag }}"></td>
                     <td><a href="{{ url_for('assets.detail', asset_id=a.asset_id) }}"><strong>{{ a.asset_tag }}</strong></a></td>
-                    <td>{{ a.name }}</td><td>{{ a.asset_type }}</td><td>{{ a.location or '-' }}</td>
+                    <td>{{ a.asset_type }}</td><td>{{ a.location or '-' }}</td>
                     <td><span class="pill {{ {'ACTIVE': 'st-resolved', 'IN_REPAIR': 'st-assigned', 'RETIRED': 'st-closed'}[a.status] }}">{{ ASSET_STATUSES[a.status] }}</span></td>
                 </tr>
             {% endfor %}

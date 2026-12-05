@@ -86,7 +86,7 @@
 
     <div class="stack-col">
         <section class="panel">
-            <h3>Closed days (holidays)</h3>
+            <h3 id="closed-days">Closed days (holidays)</h3>
             <p class="lead" style="margin-bottom:14px">On these dates the office counts as closed, even on a working day.</p>
             {% if closures %}
             <dl>
@@ -104,11 +104,11 @@
             {% else %}
             <p class="hint">No closed days are set.</p>
             {% endif %}
-            {% if nav_user.role == "ADMIN" and not read_only_admin %}<form method="POST" action="{{ url_for('admin.closure_add') }}" novalidate style="margin-top:16px">
+            {% if nav_user.role == "ADMIN" and not read_only_admin %}<form method="POST" action="{{ url_for('admin.closure_add') }}" style="margin-top:16px">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="field">
                     <label for="closure_date">Date</label>
-                    <input type="date" id="closure_date" name="closure_date">
+                    <input type="date" required id="closure_date" name="closure_date">
                 </div>
                 <div class="field">
                     <label for="reason">Reason (optional)</label>

@@ -98,3 +98,30 @@ if (statusSelect && resolutionPhoto) {
 document.querySelectorAll('.nav-group').forEach(group => {
   if (group.querySelector('a.active')) group.open = true;
 });
+
+document.querySelectorAll('[data-campus-location]').forEach(group => {
+  const field = name => group.querySelector('[name="' + name + '"]');
+  const preview = group.closest('form')?.querySelector('#location');
+  const original = preview?.value || '';
+  const sync = () => {
+    const building = field('building').value;
+    const dest = field('destination').value;
+    const selected = dest === 'Faculty' ? field('faculty').value : field('office').value;
+    const visible = {building_other: building === 'Others', destination: !!building,
+      faculty: building && dest === 'Faculty', office: building && dest === 'Office',
+      custom_unit: building && ['Faculty','Office'].includes(dest) && selected === 'Others', unit: building && dest};
+    for (const label of group.querySelectorAll('[data-show]')) label.hidden = !visible[label.dataset.show];
+    const unit = field('unit');
+    unit.maxLength = dest === 'Com Lab' ? 1 : 3;
+    unit.value = unit.value.replace(/\D/g,'').slice(0,unit.maxLength);
+    group.querySelector('[data-unit-label]').textContent = dest === 'Com Lab' ? 'Computer lab number' : 'Unit number';
+    if (preview) {
+      const place = building === 'Others' ? field('building_other').value : building;
+      const name = selected === 'Others' ? field('custom_unit').value : selected;
+      preview.value = !building ? original : dest === 'Com Lab' ? place + ', Com Lab ' + unit.value : place + ', ' + dest + ': ' + name + ', Unit ' + unit.value;
+      preview.dispatchEvent(new Event('input', {bubbles:true}));
+    }
+  };
+  group.addEventListener('input',sync);
+  sync();
+});

@@ -223,7 +223,9 @@ def parse_affiliation(form, user_type, errors):
     def check_id(key, label):
         if not vals[key]:
             errors[key] = f"Please enter your {label}."
-        elif key == "employee_id" and not valid_employee_id(vals[key]):
+        elif key == "student_number" and (form.get(key,"") != form.get(key,"").strip() or vals[key].startswith("-") or vals[key].endswith("-")):
+            errors[key] = "Start and end your ID with a letter or number."
+        elif key == "employee_id" and (form.get(key, "") != form.get(key, "").strip() or not valid_employee_id(vals[key])):
             errors[key] = "Use at most two internal hyphens, separated by letters or numbers."
         elif not ID_RE.match(vals[key]):
             errors[key] = "3-20 characters: letters, numbers and hyphens only."
@@ -489,7 +491,7 @@ def login_required(view):
         g.profile = profile
         session["role"] = role_of(profile)
         if is_read_only_admin(profile) and request.method not in ("GET", "HEAD", "OPTIONS"):
-            if request.endpoint not in ("account.password", "account.read_all", "account.availability", "admin.announcement_vote", "kb.vote"):
+            if request.endpoint not in ("account.password", "account.read_all", "account.availability", "assets.new", "assets.bulk_import", "assets.edit", "kb.vote"):
                 abort(403)
         touch_presence(profile["user_id"])
         if role_of(profile) == ROLE_STAFF or is_main_admin(profile):
@@ -1147,6 +1149,8 @@ def guarded(view):
             if profile and role_of(profile) == ROLE_ADMIN:
                 text += f" Details for the administrator: {str(exc)[:240]} (see Admin > System Health)."
             flash(text, "error")
+            if request.endpoint in ("admin.closure_add", "admin.closure_delete"):
+                return redirect(url_for("admin.hours", _anchor="closed-days"))
             if "ticket_id" in kwargs:
                 return redirect(url_for("tickets.detail", ticket_id=kwargs["ticket_id"]))
             return redirect(url_for("dashboard"))
