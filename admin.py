@@ -34,12 +34,17 @@ def users():
     return users_page()
 
 
-def users_page(create_values=None, create_errors=None):
-    status = request.args.get("status", "ALL").upper()
+def account_list_visible(user):
+    return (status_of(user) != STATUS_DELETED or user.get("deleted_via") != "ADMIN"
+            or recovery_available(user, "ADMIN"))
+
+
+def users_page():
+    statuses = set(request.args.getlist("status")) & {STATUS_ACTIVE, STATUS_PENDING, STATUS_DISABLED, STATUS_REJECTED, STATUS_DELETED, "UNVERIFIED"}
     q = re.sub(r"[^\w .@-]", "", request.args.get("q", "")).strip()
 
     try:
-        everyone = fetch_users()
+        everyone = [u for u in fetch_users() if account_list_visible(u)]
     except Exception:
         current_app.logger.exception("User list failed")
         everyone = []
@@ -48,15 +53,8 @@ def users_page(create_values=None, create_errors=None):
     def awaiting_email(u):
         return status_of(u) == STATUS_PENDING and not u.get("email_confirmed_at")
 
-    counts = {"ALL": len(everyone)}
-    for s in (STATUS_ACTIVE, STATUS_REJECTED, STATUS_DISABLED):
-        counts[s] = sum(1 for u in everyone if status_of(u) == s)
-    # PENDING = email confirmed, waiting for an admin. UNVERIFIED = has not opened the email link yet.
-    counts[STATUS_PENDING] = sum(1 for u in everyone if status_of(u) == STATUS_PENDING and not awaiting_email(u))
-    counts["UNVERIFIED"] = sum(1 for u in everyone if awaiting_email(u))
-
     # account type: admins / ICT staff / users, and users by student / faculty / staff
-    kind = request.args.get("kind", "").lower()
+    selected_kinds = set(request.args.getlist("kind"))
     kind_tests = {
         "admin": lambda u: role_of(u) == ROLE_ADMIN,
         "it": lambda u: role_of(u) == ROLE_STAFF,
@@ -65,29 +63,13 @@ def users_page(create_values=None, create_errors=None):
         "faculty": lambda u: role_of(u) == ROLE_REQUESTER and (u.get("user_type") or "").upper() == "FACULTY",
         "staff": lambda u: role_of(u) == ROLE_REQUESTER and (u.get("user_type") or "").upper() == "STAFF",
     }
-    kind_counts = {k: sum(1 for u in everyone if test(u)) for k, test in kind_tests.items()}
     kinds = [("admin", "Admins"), ("it", "ICT Staff"), ("user", "Users"),
              ("student", "Students"), ("faculty", "Faculty"), ("staff", "Staff")]
-    if kind not in kind_tests:
-        kind = ""
-
-    me = session.get("user_id")
+    selected_kinds.intersection_update(kind_tests)
     for u in everyone:
         u["awaiting_email"] = awaiting_email(u)
-        u["is_main_admin"] = is_main_admin(u)
-        # an admin can delete any account except their own and the main administrator's
-        u["can_delete"] = (u["user_id"] != me and not u["is_main_admin"]
-                           and status_of(u) != STATUS_DELETED)
-
-    rows = everyone
-    if status == STATUS_PENDING:
-        rows = [u for u in rows if status_of(u) == STATUS_PENDING and not awaiting_email(u)]
-    elif status == "UNVERIFIED":
-        rows = [u for u in rows if awaiting_email(u)]
-    elif status in counts and status != "ALL":
-        rows = [u for u in rows if status_of(u) == status]
-    if kind:
-        rows = [u for u in rows if kind_tests[kind](u)]
+    rows = [u for u in everyone if (not statuses or ("UNVERIFIED" if u["awaiting_email"] else status_of(u)) in statuses)
+            and (not selected_kinds or any(kind_tests[k](u) for k in selected_kinds))]
     if q:
         needle = q.lower()
         rows = [
@@ -97,8 +79,9 @@ def users_page(create_values=None, create_errors=None):
             or needle in (u.get("email") or "").lower()
             or needle in (u.get("id_number") or "").lower()
         ]
-    return render_template("admin_users.html", create_values=create_values or {}, create_errors=create_errors or {}, year_levels=YEAR_LEVELS, users=rows, counts=counts, status=status, q=q,
-                           kind=kind, kinds=kinds, kind_counts=kind_counts)
+    return render_template("admin_users.html", users=rows, statuses=statuses, q=q,
+                           selected_kinds=selected_kinds, kinds=kinds)
+
 
 
 @bp.route("/users/export.csv")
@@ -110,6 +93,8 @@ def users_export():
     writer.writerow(["Full name", "Username", "Email", "Role", "Type", "ID number",
                      "Department / Program", "Year level", "Status", "Registered"])
     for u in fetch_users():
+        if not account_list_visible(u):
+            continue
         writer.writerow([csv_safe(x) for x in (
             u.get("full_name"), u.get("username"), u.get("email"), role_of(u),
             role_label(u), u.get("id_number"), u.get("department"), u.get("year_level"),
@@ -171,12 +156,12 @@ def set_status(user_id):
                 email_event(person, "Your HelpDesk+ account was approved",
                             "Your account is approved",
                             "Good news! An administrator approved your account. "
-                            "You can now log in and submit IT tickets.", "login", kind="account")
+                            "You can now log in and submit ICT tickets.", "login", kind="account")
             elif person and new_status == STATUS_REJECTED:
                 email_event(person, "Your HelpDesk+ registration",
                             "Registration not approved",
                             "Your registration was not approved. Please visit the "
-                            "IT office if you think this is a mistake.", kind="account")
+                            "ICT office if you think this is a mistake.", kind="account")
             flash({
                 STATUS_ACTIVE: "Account approved. The user was emailed and can now log in.",
                 STATUS_REJECTED: "Registration rejected.",
@@ -194,10 +179,12 @@ def set_status(user_id):
 @bp.route("/users/<user_id>/edit", methods=["GET", "POST"])
 @role_required(ROLE_ADMIN)
 def user_edit(user_id):
-    person = load_profile(user_id)
+    person = load_profile(user_id, fresh=True)
     if not person:
         abort(404)
     if status_of(person) == STATUS_DELETED:
+        if request.method == "GET" and recovery_available(person, "ADMIN"):
+            return render_template("deleted_profile.html", person=person)
         flash("This account was deleted by an administrator." if person.get("deleted_via") == "ADMIN" else "This account was deleted by its owner, so it can no longer be viewed or edited.", "info")
         return redirect(url_for("admin.users"))
     if request.method == "POST" and is_main_admin(person) and user_id != session.get("user_id"):
@@ -270,7 +257,10 @@ def user_edit(user_id):
                     updates["user_type"] = "ICT_STAFF"
                 elif role_of(person) == ROLE_STAFF and (person.get("user_type") == "ICT_STAFF"):
                     updates["user_type"] = "STAFF"
-                db().table("users").update(updates).eq("user_id", user_id).execute()
+                changed = db().table("users").update(updates).eq("user_id", user_id).neq("status", STATUS_DELETED).execute()
+                if not changed.data:
+                    flash("The account changed. Reload the account list.", "error")
+                    return redirect(url_for("admin.users"))
                 drop_profile(user_id)
                 cache_drop("dash:")
                 db().table("staff_skills").delete().eq("staff_id", user_id).execute()
@@ -356,7 +346,7 @@ def user_delete(user_id):
         maybe_assign_waiting(force=True)
     threading.Thread(target=mailer.send_notice, args=(
         old_email, "Your HelpDesk+ account was deleted", "Account deleted", old_name,
-        "Your account was deleted by an administrator. Only the main administrator can restore it within 30 days.",
+        "Your account was deleted by an administrator. An administrator can restore it within 30 days.",
         "", current_app.debug), daemon=True).start()
     flash("Account deleted." + (f" {released} unfinished ticket(s) went back to the queue." if released else ""),
           "success")
@@ -632,7 +622,7 @@ def staff_new():
                     errors["form"] = ("Could not create the account. Check that the email "
                                       "is new and that the database setup (schema.sql) was run.")
 
-    return users_page(values, errors) if request.method == "POST" else redirect(url_for("admin.users", _anchor="create-account"))
+    return render_template("admin_staff_new.html", values=values, errors=errors, year_levels=YEAR_LEVELS)
 
 
 # ------------------------------------------------------------------ #

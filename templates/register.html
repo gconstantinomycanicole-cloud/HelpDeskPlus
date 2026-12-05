@@ -4,7 +4,7 @@
 {% block card_class %}wide{% endblock %}
 {% block auth_content %}
 <h1>Create your account</h1>
-<p class="lead">Register to submit IT concerns. An admin will approve your account after you verify your email.</p>
+<p class="lead">Register to submit ICT concerns. An admin will approve your account after you verify your email.</p>
 
 {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
 
@@ -38,7 +38,7 @@
     <label class="check big {{ 'consent-error' if errors.consent }}">
         <input type="checkbox" name="consent" id="consent" data-consent {{ 'checked' if values.consent }}>
         <span>I have read and agree to the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Notice</a>.
-            <small>We use your details only to run your account and IT support.</small></span>
+            <small>We use your details only to run your account and ICT support.</small></span>
     </label>
     <p class="error-text" id="consent-error" role="alert">{{ errors.consent }}</p>
 

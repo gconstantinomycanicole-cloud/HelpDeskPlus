@@ -43,7 +43,7 @@
 
     <section class="panel">
         <h3>4. Service targets</h3>
-        <p class="lead">How fast the IT team should react. Late tickets are flagged. Time spent On Hold does not count against the resolve target.</p>
+        <p class="lead">How fast the ICT team should react. Late tickets are flagged. Time spent On Hold does not count against the resolve target.</p>
         <div class="target-table">
             <div class="target-head"><span>Priority</span><span>First response within (hours)</span><span>Resolve within (hours)</span></div>
             {% for pr in keys %}
@@ -67,7 +67,7 @@
             <p class="error-text" id="timezone-error" role="alert">{{ errors.timezone }}</p>
         </div>
         {{ field('support_contact', 'Where can users get help?', value=values.support_contact, error=errors.support_contact,
-                 placeholder='e.g. IT Support Office, 2nd floor', validate='', maxlength=120, fmt='sentence',
+                 placeholder='e.g. ICT Support Office, 2nd floor', validate='', maxlength=120, fmt='sentence',
                  hint='Shown on the requester dashboard.') }}
     </section>
 

@@ -15,6 +15,7 @@ from reportlab.graphics.barcode import qr
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
 from core import *  # noqa: F401,F403
@@ -24,6 +25,10 @@ bp = Blueprint("assets", __name__, url_prefix="/assets")
 
 def db():
     return get_admin_client()
+
+
+def valid_note(note):
+    return not note or (len(note) <= 15 and note[0].isupper())
 
 
 def load_asset(asset_id):
@@ -112,8 +117,8 @@ def edit(asset_id):
                 location = location_text(values)
             except ValueError as exc:
                 errors["form"] = str(exc)
-        if len(values["notes"]) > 25 and values["notes"] != asset.get("notes"):
-            errors["form"] = "Use at most 25 characters in a new note."
+        if values["notes"] != asset.get("notes") and not valid_note(values["notes"]):
+            errors["form"] = "Start the note with a capital letter and use at most 15 characters."
         if not errors:
             try:
                 db().table("assets").update({"asset_type":values["asset_type"], "status":values["status"],
@@ -175,17 +180,24 @@ def labels():
         pdf.rect(x + 1.5 * mm, y + 1.5 * mm, lw - 3 * mm, lh - 3 * mm)
         renderPDF.draw(qr_drawing(qr_target(a["asset_tag"]), 25 * mm), pdf, x + 4 * mm, y + 5 * mm)
         pdf.setFillColorRGB(0.05, 0.14, 0.34)
-        pdf.setFont("Helvetica-Bold", 11)
-        pdf.drawString(x + 32 * mm, y + lh - 11 * mm, a["asset_tag"][:18])
-        pdf.setFillColorRGB(0.1, 0.1, 0.1)
-        pdf.setFont("Helvetica", 7.5)
-        pdf.drawString(x + 32 * mm, y + lh - 16 * mm, (a["name"] or "")[:30])
-        pdf.drawString(x + 32 * mm, y + lh - 20 * mm, (a.get("location") or "")[:30])
-        pdf.setFont("Helvetica-Bold", 7)
-        pdf.drawString(x + 32 * mm, y + 10 * mm, "Scan to report a problem")
-        pdf.setFont("Helvetica", 6.5)
-        pdf.setFillColorRGB(0.4, 0.4, 0.45)
-        pdf.drawString(x + 32 * mm, y + 6.5 * mm, "HelpDesk+  |  MPC IT Support")
+        # Wrap using the printed font metrics, including long unbroken tags.
+        text_width = lw - 36 * mm
+        for value, font, size, top_mm, height_mm in (
+            (a["asset_tag"], "Helvetica-Bold", 9, 29, 7),
+            (a.get("asset_type") or a.get("name"), "Helvetica", 8, 22, 4),
+            (a.get("location"), "Helvetica", 7, 18, 11),
+            ("HelpDesk+ | MPC ICT Support", "Helvetica", 6, 6, 4),
+        ):
+            text = value or ""
+            while True:
+                lines = simpleSplit(text, font, size, text_width)
+                if (all(pdf.stringWidth(line, font, size) <= text_width for line in lines)
+                        and len(lines) * size * 1.15 <= height_mm * mm):
+                    break
+                size *= 0.92
+            pdf.setFont(font, size)
+            for n, line in enumerate(lines):
+                pdf.drawString(x + 32 * mm, y + top_mm * mm - n * size * 1.15, line)
     pdf.save()
     audit(g.profile["user_id"], "LABELS_PRINTED", "asset", None, count=len(assets))
     return Response(buf.getvalue(), mimetype="application/pdf",
@@ -213,8 +225,8 @@ def equipment_entry(limit):
                 continue
             try:
                 location = location_text(row)
-                if row["asset_type"] not in ASSET_TYPES or row["status"] not in ASSET_STATUSES or len(row["notes"]) > 25:
-                    raise ValueError("Choose a type and status and keep the note within 25 characters.")
+                if row["asset_type"] not in ASSET_TYPES or row["status"] not in ASSET_STATUSES or not valid_note(row["notes"]):
+                    raise ValueError("Choose a type and status and start the optional note with a capital letter (15 characters maximum).")
             except ValueError as exc:
                 error = f"Row {n}: {exc}"
                 break
@@ -247,11 +259,11 @@ def inventory():
         if len(rows) < 500:
             break
         offset += len(rows)
-    building = request.args.get("building", "")
-    status = request.args.get("status", "")
-    selected = groups.get(building, []) if building else [item for items in groups.values() for item in items]
+    buildings = set(request.args.getlist("building"))
+    statuses = set(request.args.getlist("status"))
+    selected = [item for b, items in groups.items() if not buildings or b in buildings for item in items]
     totals = {key:sum(item["status"] == key for item in selected) for key in ASSET_STATUSES}
-    listing = {b:[item for item in items if not status or item["status"] == status]
-               for b,items in sorted(groups.items()) if not building or b == building}
+    listing = {b:[item for item in items if not statuses or item["status"] in statuses]
+               for b,items in sorted(groups.items()) if not buildings or b in buildings}
     return render_template("inventory.html", buildings=sorted(groups), listing=listing, totals=totals,
-                           building=building,status=status)
+                           selected_buildings=buildings, selected_statuses=statuses)

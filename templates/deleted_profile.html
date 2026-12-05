@@ -1,0 +1,9 @@
+{% extends "app_base.html" %}
+{% from "_admin_macros.html" import row_actions with context %}
+{% block page_title %}Deleted account{% endblock %}
+{% block page %}<section class="panel">
+<h2>{{ person.full_name }}</h2><p>An administrator deleted this account on {{ person.deleted_at|dday }}. Restoration is available for 30 days.</p>
+<dl>{% for label,value in [('Username',person.username),('Email',person.email),('Account type',role_label(person)),('ID number',person.id_number),('Department',person.department)] %}
+<dt>{{ label }}</dt><dd>{{ value or '—' }}</dd>{% endfor %}</dl>
+<div class="actions">{{ row_actions(person,url_for('admin.users'),session.user_id) }}<a class="btn btn-ghost" href="{{ url_for('admin.users') }}">Accounts</a></div>
+</section>{% endblock %}

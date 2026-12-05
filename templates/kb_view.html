@@ -7,8 +7,8 @@
         <p>{{ cats.get(a.category_id, 'General') }}{% if not a.is_published %} &middot; Draft (only staff can see it){% endif %}</p></div>
     <div class="actions">
         <a class="btn btn-ghost" href="{{ url_for('kb.index') }}">All articles</a>
-        {% if team and not read_only_admin %}<a class="btn btn-ghost" href="{{ url_for('kb.edit_article', article_id=a.article_id) }}">Edit</a>{% endif %}
-        {% if nav_user.role == 'ADMIN' %}
+        {% if team %}<a class="btn btn-ghost" href="{{ url_for('kb.edit_article', article_id=a.article_id) }}">Edit</a>{% endif %}
+        {% if nav_user.role == 'ADMIN' and not secondary_admin %}
         <form method="POST" action="{{ url_for('kb.delete_article', article_id=a.article_id) }}" class="inline-form"
               data-confirm="Delete this article?" data-confirm-label="Delete" data-confirm-title="Delete article?" data-confirm-danger>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-line-danger">Delete</button></form>

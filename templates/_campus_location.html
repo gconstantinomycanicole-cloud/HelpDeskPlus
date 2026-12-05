@@ -8,5 +8,5 @@
 <label data-show="{{ key }}">{{ label }}<select name="{{ key }}"><option value="">Choose {{ key }}</option>{% for v in opts %}<option {{ 'selected' if row.get(key) == v }}>{{ v }}</option>{% endfor %}<option value="Others" {{ 'selected' if row.get(key) == 'Others' }}>Others, please specify</option></select></label>
 {% endfor %}
 <label data-show="custom_unit">Please specify<input name="custom_unit" maxlength="65" value="{{ row.custom_unit }}"></label>
-<label data-show="unit"><span data-unit-label>Unit number</span><input name="unit" inputmode="numeric" minlength="3" maxlength="3" pattern="[0-9]{3}" placeholder="001" value="{{ row.unit }}"></label>
+<label data-show="unit"><span data-unit-label>Unit number</span><input name="unit" inputmode="numeric" minlength="3" maxlength="3" pattern="[0-9]{3}" placeholder="101" value="{{ row.unit }}"></label>
 </fieldset>{% endmacro %}

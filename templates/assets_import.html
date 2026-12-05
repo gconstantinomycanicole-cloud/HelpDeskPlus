@@ -4,7 +4,7 @@
 {% block page_title %}Campus equipment{% endblock %}
 {% block page %}
 <section class="panel {{ 'form-panel-wide' if limit == 1 }}">
-<h2>{{ 'Add equipment' if limit == 1 else 'Add up to 10 equipment items' }}</h2>
+<div class="page-head"><h2>{{ 'Add equipment' if limit == 1 else 'Add up to 10 equipment items' }}</h2><a class="btn btn-ghost registry-link" href="{{ url_for('assets.index') }}">Equipment registry</a></div>
 <p class="lead">{{ 'A tag and QR label will be generated.' if limit == 1 else 'Use one row per item. Leave unused rows empty.' }}</p>
 {% if error %}<p class="alert alert-error">{{ error }}</p>{% endif %}
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -13,7 +13,7 @@
 <label>Equipment type<select name="asset_type" {{ 'required' if limit == 1 }}><option value="">Select type</option>{% for t in types %}<option {{ 'selected' if row.asset_type == t }}>{{ t }}</option>{% endfor %}</select></label>
 <label>Status<select name="status">{% for k,label in ASSET_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if row.status == k }}>{{ label }}</option>{% endfor %}</select></label>
 {{ picker(row) }}
-<label>Note <small>(optional)</small><input name="notes" maxlength="25" value="{{ row.notes }}"></label>
+<label>Note <small>(optional)</small><input name="notes" data-note maxlength="15" value="{{ row.notes }}"></label>
 </div>
 {% endfor %}
 <div class="btn-row"><button class="btn btn-primary" type="submit">Save equipment</button></div></form></section>

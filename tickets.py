@@ -104,13 +104,15 @@ def require_ticket(ticket_id):
 def allowed_statuses(role, ticket, uid):
     """Statuses the current user may move this ticket to."""
     status, assigned = ticket["status"], ticket["assigned_staff_id"]
-    if role == ROLE_STAFF and assigned == uid:
-        return {
-            "ASSIGNED": ["IN PROGRESS", "ON HOLD", "RESOLVED"],
-            "IN PROGRESS": ["RESOLVED", "ON HOLD", "ASSIGNED"],
-            "ON HOLD": ["IN PROGRESS"],
-            "RESOLVED": ["IN PROGRESS"],
-        }.get(status, [])
+    if role == ROLE_ADMIN or (role == ROLE_STAFF and assigned == uid):
+        options = ["OPEN"]
+        if assigned:
+            options.extend(["ASSIGNED", "IN PROGRESS", "ON HOLD"])
+            if role == ROLE_STAFF:
+                options.append("RESOLVED")
+        if status == "RESOLVED":
+            options.append("CLOSED")
+        return [option for option in options if option != status]
     return []
 
 
@@ -345,7 +347,7 @@ def create_ticket(requester_id, created_by, source, values, asset):
                      f"{values['title']} ({PRIORITIES[values['priority']]} priority)"
                      + (" - received outside office hours" if after_hours else ""), ticket_id)
         if after_hours:
-            why = f"Our IT office is closed right now (open {office_summary()})."
+            why = f"Our ICT office is closed right now (open {office_summary()})."
         elif setting_on("auto_assign"):
             why = "All technicians are busy or away right now."
         else:
@@ -382,7 +384,7 @@ def new_ticket():
     uid = g.profile["user_id"]
 
     if request.method == "GET" and not is_open_at() and setting_on("after_hours_reply"):
-        flash(f"Our IT office is closed right now (open {office_summary()}). You can still send your "
+        flash(f"Our ICT office is closed right now (open {office_summary()}). You can still send your "
               f"ticket. It joins the queue by priority, and response times count office hours only.", "info")
 
     if request.method == "GET" and request.args.get("asset"):
@@ -415,7 +417,7 @@ def new_ticket():
             except Exception:
                 current_app.logger.exception("Ticket creation failed")
                 errors["form"] = ("Could not submit your ticket. Please try again, "
-                                  "or tell the IT office if it keeps happening.")
+                                  "or tell the ICT office if it keeps happening.")
 
     return render_template(
         "ticket_new.html", errors=errors, values=values, category_map=category_map,
@@ -676,6 +678,8 @@ def update_status(ticket_id):
     first_response(ticket, updates)
     if status_changed:
         updates["status"] = new_status
+        if new_status == "OPEN":
+            updates["assigned_staff_id"] = None
         if new_status == "RESOLVED":
             upload = request.files.get("photo")
             if not upload:
@@ -704,8 +708,10 @@ def update_status(ticket_id):
         created = parse_ts(ticket["created_at"])
         if created:
             updates["due_at"] = (created + timedelta(hours=sla_hours(priority))).isoformat()
-    result = (db().table("tickets").update(updates).eq("ticket_id", ticket_id)
-              .eq("status", ticket["status"]).eq("assigned_staff_id", uid).execute())
+    change = db().table("tickets").update(updates).eq("ticket_id", ticket_id).eq("status", ticket["status"])
+    assigned = ticket.get("assigned_staff_id")
+    change = change.eq("assigned_staff_id", assigned) if assigned else change.is_("assigned_staff_id", "null")
+    result = change.execute()
     if not result.data:
         if updates.get("resolution_photo"):
             db().storage.from_("resolution-photos").remove([updates["resolution_photo"]])

@@ -38,7 +38,7 @@ def selected_affiliation(form, kind, key, errors, *, existing="", required=True)
     value = form.get(key + "_other", "").strip() if choice == "__other__" else ""
     if value and value == existing:
         return value
-    if kind != "FACULTY" and 2 <= len(value) <= 80 and value[0].isalpha() and all(c.isalpha() or c in " ()-/'" for c in value):
+    if kind != "FACULTY" and 2 <= len(value) <= 80 and value[0].isupper() and all(c.isalpha() or c in " ()-/'" for c in value):
         if kind != "STUDENT":
             return next((name for name in OTHER_OFFICES if name.casefold() == value.casefold()), value)
         return value

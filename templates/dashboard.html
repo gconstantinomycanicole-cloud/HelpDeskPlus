@@ -1,5 +1,5 @@
 {% extends "app_base.html" %}
-{% from "_admin_macros.html" import row_actions %}
+{% from "_admin_macros.html" import row_actions with context %}
 {% from "_ticket_macros.html" import status_badge, priority_badge, bars %}
 {% block title %}Dashboard{% endblock %}
 {% block page_title %}Dashboard{% endblock %}
@@ -43,7 +43,7 @@
     <h2>Welcome, {{ first_name }}</h2>
     {% if nav_user.role == 'ADMIN' %}<p>You are managing HelpDesk+ as an administrator.</p>
     {% elif nav_user.role == 'STAFF' %}<p>Your assigned work and the open queue at a glance.</p>
-    {% else %}<p>Report an IT concern and follow it until it is solved.</p>{% endif %}
+    {% else %}<p>Report an ICT concern and follow it until it is solved.</p>{% endif %}
 </div>
 
 {# ================= REQUESTER ================= #}
@@ -133,7 +133,7 @@
                         <tr>
                             <td><strong>{{ u.full_name }}</strong><small>{{ u.department or u.email }}</small></td>
                             <td>{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
-                            <td class="actions">{% if not read_only_admin %}{{ row_actions(u, url_for('dashboard'), session.user_id) }}{% else %}<a href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">View</a>{% endif %}</td>
+                            <td class="actions">{{ row_actions(u, url_for('dashboard'), session.user_id) }}</td>
                         </tr>
                     {% endfor %}
                     </tbody>

@@ -60,7 +60,7 @@ STATUS_MESSAGES = {
     ),
     STATUS_REJECTED: (
         "Your registration was not approved. "
-        "Please contact the IT office for help."
+        "Please contact the ICT office for help."
     ),
     STATUS_DISABLED: (
         "This account has been disabled. "
@@ -375,7 +375,7 @@ def role_label(profile):
     if role == ROLE_ADMIN:
         if "email" not in profile:
             return "Admin"
-        return "Main Admin" if is_main_admin(profile) else "Second Admin (view only)"
+        return "Main Admin" if is_main_admin(profile) else "Second Admin"
     if role == ROLE_STAFF:
         return "ICT Staff"
     return USER_TYPES.get((profile.get("user_type") or "").upper(), "Requester")
@@ -490,9 +490,11 @@ def login_required(view):
 
         g.profile = profile
         session["role"] = role_of(profile)
-        if is_read_only_admin(profile) and request.method not in ("GET", "HEAD", "OPTIONS"):
-            if request.endpoint not in ("account.password", "account.read_all", "account.availability", "assets.new", "assets.bulk_import", "assets.edit", "kb.vote"):
-                abort(403)
+        if is_secondary_admin(profile) and request.endpoint in {
+            "admin.user_delete", "admin.closure_delete", "admin.announcement_delete",
+            "kb.delete_article", "account.delete_account",
+        }:
+            abort(403)
         touch_presence(profile["user_id"])
         if role_of(profile) == ROLE_STAFF or is_main_admin(profile):
             maybe_assign_waiting()
@@ -786,7 +788,7 @@ DEFAULT_SETTINGS = {
     "response_hours_urgent": "1", "response_hours_high": "4",
     "response_hours_normal": "8", "response_hours_low": "24",
     "timezone": "Asia/Manila",
-    "support_contact": "IT Support Office",
+    "support_contact": "ICT Support Office",
     "office_days": "1,2,3,4,5", "office_start": "08:00", "office_end": "17:00",
     "after_hours_reply": "true",
 }
@@ -1522,7 +1524,7 @@ def resend_confirmation_email(email):
         return "Please confirm your email first. We could not send a new link right now, please try again in a few minutes."
 
 
-def is_read_only_admin(profile):
+def is_secondary_admin(profile):
     return role_of(profile) == ROLE_ADMIN and not is_main_admin(profile)
 
 

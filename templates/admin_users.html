@@ -1,5 +1,5 @@
 {% extends "app_base.html" %}
-{% from "_admin_macros.html" import row_actions %}
+{% from "_admin_macros.html" import row_actions with context %}
 {% block title %}Manage Users{% endblock %}
 {% block page_title %}Manage Users{% endblock %}
 {% block page %}
@@ -16,39 +16,22 @@
     .filter-label { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; opacity: .65; min-width: 54px; }
 </style>
 
-<div class="{{ 'manage-split' if not read_only_admin }}"><div class="list-pane">
+<div class="accounts-wide"><div class="list-pane">
 <div class="page-head">
     <div class="greeting" style="margin:0">
         <h2>Accounts</h2>
         <p>Approve registrations, edit details and manage who can log in.</p>
     </div>
     <div class="actions">
-        <a class="btn btn-ghost" href="{{ url_for('admin.users_export') }}">Download CSV</a>
+        <a class="btn btn-ghost" href="{{ url_for('admin.users_export') }}">Download CSV</a><a class="btn btn-primary" href="{{ url_for('admin.staff_new') }}">Create account</a>
 
     </div>
 </div>
 
-<div class="filter-row">
-    <span class="filter-label">Status</span>
-    <nav class="tabs" aria-label="Filter by status">
-        {% for key, label in [('ALL','All'),('PENDING','Pending'),('UNVERIFIED','Awaiting email'),('ACTIVE','Active'),('REJECTED','Rejected'),('DISABLED','Disabled')] %}
-            <a class="tab {{ 'on' if status == key }}" href="{{ url_for('admin.users', status=key, q=q, kind=kind or none) }}">{{ label }}<small>{{ counts[key] }}</small></a>
-        {% endfor %}
-    </nav>
-</div>
-<div class="filter-row">
-    <span class="filter-label">Type</span>
-    <nav class="tabs" aria-label="Filter by account type">
-        <a class="tab {{ 'on' if not kind }}" href="{{ url_for('admin.users', status=status, q=q) }}">All types<small>{{ counts['ALL'] }}</small></a>
-        {% for key, label in kinds %}
-            <a class="tab {{ 'on' if kind == key }}" href="{{ url_for('admin.users', status=('ALL' if key in ('admin','it') else status), q=q, kind=key) }}">{{ label }}<small>{{ kind_counts[key] }}</small></a>
-        {% endfor %}
-    </nav>
-</div>
-
-<form class="toolbar" method="GET" action="{{ url_for('admin.users') }}">
-    <input type="hidden" name="status" value="{{ status }}">
-    {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+<form class="toolbar" method="get"><details class="filter-menu"><summary class="btn btn-ghost" aria-label="Filter accounts"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8v7l-4 2v-9z"/></svg> Filters</summary><div class="filter-options">
+<fieldset><legend>Status</legend>{% for k in ('UNVERIFIED','PENDING','ACTIVE','REJECTED','DISABLED','DELETED') %}<label><input type="checkbox" name="status" value="{{ k }}" {{ 'checked' if k in statuses }}> {{ "Awaiting email" if k == "UNVERIFIED" else k|capitalize }}</label>{% endfor %}</fieldset>
+<fieldset><legend>Type</legend>{% for k,label in kinds %}<label><input type="checkbox" name="kind" value="{{ k }}" {{ 'checked' if k in selected_kinds }}> {{ label }}</label>{% endfor %}</fieldset>
+<button class="btn btn-primary">Apply</button> <a href="{{ url_for('admin.users') }}">Reset</a></div></details>
     <input type="search" name="q" value="{{ q }}" placeholder="Search name, username, email or ID" aria-label="Search users">
     <button type="submit" class="btn btn-ghost">Search</button>
 </form>
@@ -62,7 +45,7 @@
         <tbody>
         {% for u in users %}
             <tr>
-                <td data-label="Name"><strong>{% if read_only_admin and status_of(u) == 'DELETED' %}<a href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ u.full_name }}</a>{% else %}{{ u.full_name }}{% endif %}</strong><small>@{{ u.username }}</small></td>
+                <td data-label="Name"><strong>{{ u.full_name }}</strong><small>@{{ u.username }}</small></td>
                 <td data-label="Email">{{ u.email }}</td>
                 <td data-label="Type">{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>
                 <td data-label="Department">{{ u.department or '-' }}<small>{{ u.year_level or '' }}</small></td>
@@ -76,20 +59,18 @@
                 <td data-label="Registered">{{ u.created_at|dday }}</td>
                 <td data-label="Actions" class="actions-cell">
                     <div class="user-actions">
-                        <a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ 'View' if read_only_admin else 'Edit' }}</a>
-                        {% if not read_only_admin %}
+                        {% if status_of(u) != "DELETED" or recovery_available(u,"ADMIN") %}<a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ 'View' if status_of(u) == 'DELETED' else 'Edit' }}</a>{% endif %}
                         {% if u.awaiting_email %}
                             <span class="note">Not confirmed yet</span>
-                            <form method="POST" action="{{ url_for('admin.user_delete', user_id=u.user_id) }}"
-                                  data-confirm="Delete the account of {{ u.full_name }}? Only the main administrator can restore it within 30 days."
+                            {% if not secondary_admin %}<form method="POST" action="{{ url_for('admin.user_delete', user_id=u.user_id) }}"
+                                  data-confirm="Delete the account of {{ u.full_name }}? An administrator can restore it within 30 days."
                                   data-confirm-label="Delete" data-confirm-title="Delete this account?">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
                                 <button type="submit" class="btn btn-sm btn-danger">Delete</button>
-                            </form>
+                            </form>{% endif %}
                         {% else %}
                             {{ row_actions(u, request.full_path.rstrip('?'), session.user_id) }}
-                        {% endif %}
                         {% endif %}
                     </div>
                 </td>
@@ -101,5 +82,5 @@
         <p class="empty">No accounts match this view.</p>
     {% endif %}
 </div>
-</div>{% if not read_only_admin %}<aside id="create-account">{% with errors=create_errors, values=create_values %}{% include "_create_account.html" %}{% endwith %}</aside>{% endif %}</div>
+</div></div>
 {% endblock %}

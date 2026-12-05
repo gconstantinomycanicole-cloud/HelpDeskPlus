@@ -42,7 +42,7 @@
         <p class="lead" style="margin-bottom:14px">The same hours apply to all ICT Staff. Tickets can always be submitted, at any hour.
             Outside these hours they wait in the queue, and response times only count office hours.</p>
         {% if errors.form %}<div class="alert alert-error" role="alert">{{ errors.form }}</div>{% endif %}
-        {% if nav_user.role == "ADMIN" and not read_only_admin %}<form method="POST" novalidate>
+        {% if nav_user.role == "ADMIN" %}<form method="POST" novalidate>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="field {{ 'has-error' if errors.days }}">
                 <label>Working days</label>
@@ -93,7 +93,7 @@
                 {% for d, reason in closures %}
                 <dt>{{ d.strftime('%a, %b %d, %Y') }}</dt>
                 <dd>{{ reason or 'Closed' }}
-                    {% if nav_user.role == "ADMIN" and not read_only_admin %}<form method="POST" action="{{ url_for('admin.closure_delete', day=d.isoformat()) }}" class="inline-form"
+                    {% if nav_user.role == "ADMIN" and not secondary_admin %}<form method="POST" action="{{ url_for('admin.closure_delete', day=d.isoformat()) }}" class="inline-form"
                           data-confirm="Remove this closed day?">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-sm btn-ghost">Remove</button>
@@ -104,7 +104,7 @@
             {% else %}
             <p class="hint">No closed days are set.</p>
             {% endif %}
-            {% if nav_user.role == "ADMIN" and not read_only_admin %}<form method="POST" action="{{ url_for('admin.closure_add') }}" style="margin-top:16px">
+            {% if nav_user.role == "ADMIN" %}<form method="POST" action="{{ url_for('admin.closure_add') }}" style="margin-top:16px">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="field">
                     <label for="closure_date">Date</label>

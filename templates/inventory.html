@@ -2,9 +2,10 @@
 {% block title %}Equipment inventory{% endblock %}
 {% block page_title %}Equipment inventory{% endblock %}
 {% block page %}
-<form class="filters"><label>Building<select name="building"><option value="">All buildings</option>{% for b in buildings %}<option {{ 'selected' if b == building }}>{{ b }}</option>{% endfor %}</select></label>
-<label>Status<select name="status"><option value="">All statuses</option>{% for k,label in ASSET_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if k == status }}>{{ label }}</option>{% endfor %}</select></label>
-<button class="btn btn-primary">Filter</button><a class="btn btn-ghost" href="{{ url_for('assets.index') }}">Equipment registry</a></form>
+<div class="page-head"><form><details class="filter-menu"><summary class="btn btn-ghost" aria-label="Filter inventory"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8v7l-4 2v-9z"/></svg> Filters</summary><div class="filter-options">
+<fieldset><legend>Building</legend>{% for b in buildings %}<label><input type="checkbox" name="building" value="{{ b }}" {{ 'checked' if b in selected_buildings }}> {{ b }}</label>{% endfor %}</fieldset>
+<fieldset><legend>Status</legend>{% for k,label in ASSET_STATUSES.items() %}<label><input type="checkbox" name="status" value="{{ k }}" {{ 'checked' if k in selected_statuses }}> {{ label }}</label>{% endfor %}</fieldset>
+<button class="btn btn-primary">Apply</button> <a href="{{ url_for('assets.inventory') }}">Reset</a></div></details></form><a class="btn btn-ghost registry-link" href="{{ url_for('assets.index') }}">Equipment registry</a></div>
 <div class="stats">{% for k,label in ASSET_STATUSES.items() %}<div class="stat"><strong>{{ totals[k] }}</strong> {{ label }}</div>{% endfor %}</div>
 {% for b,items in listing.items() if items %}<section class="panel"><h2>{{ b }}</h2><table class="table fit-table"><thead><tr><th>Tag</th><th>Type</th><th>Location</th><th>Status</th></tr></thead><tbody>
 {% for item in items %}<tr><td><a href="{{ url_for('assets.detail',asset_id=item.asset_id) }}">{{ item.asset_tag }}</a></td><td>{{ item.asset_type }}</td><td>{{ item.location or 'Unspecified' }}</td><td>{{ ASSET_STATUSES[item.status] }}</td></tr>{% endfor %}

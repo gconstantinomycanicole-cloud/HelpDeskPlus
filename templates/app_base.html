@@ -10,7 +10,7 @@
             <img src="{{ url_for('static', filename='img/mpc-logo.png') }}" alt="Marikina Polytechnic College seal">
             <div>
                 <span class="brand-name">HelpDesk+</span>
-                <span class="brand-sub">IT Support</span>
+                <span class="brand-sub">ICT Office</span>
             </div>
         </a>
 
@@ -22,10 +22,10 @@
             <summary><span class="nav-icon" aria-hidden="true">⚙</span><span class="tool-name">Administration</span></summary>
             <a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep in ('admin.users', 'admin.user_edit') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a3 3 0 1 0-6 0 3 3 0 0 0 6 0 M2 20v-2a7 7 0 0 1 14 0v2 M16 5a3 3 0 0 1 0 6 M18 14q4 1 4 6"/></svg><span class="tool-name">Manage Users</span></a>
 
-            <a href="{{ url_for('admin.settings') }}" class="{{ 'active' if ep == 'admin.settings' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h6 M13 6h8 M3 12h12 M19 12h2 M3 18h2 M9 18h12 M9 3v6 M15 9v6 M7 15v6"/></svg><span class="tool-name">System Settings</span></a>
-            <a href="{{ url_for('assets.index') }}" class="{{ 'active' if ep and ep.startswith('assets.') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4 M7 21h10"/></svg><span class="tool-name">Equipment</span></a>
 <a href="{{ url_for('admin.hours') }}" class="{{ 'active' if ep == 'admin.hours' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span class="tool-name">Office hours and team</span></a>
 <a href="{{ url_for('admin.announcements') }}" class="{{ 'active' if ep == 'admin.announcements' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h5l12-5v16L8 15H3z M7 15l2 6"/></svg><span class="tool-name">Announcements</span></a>
+<a href="{{ url_for('assets.index') }}" class="{{ 'active' if ep and ep.startswith('assets.') }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4 M7 21h10"/></svg><span class="tool-name">Equipment</span></a>
+<a href="{{ url_for('admin.settings') }}" class="{{ 'active' if ep == 'admin.settings' }}"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h6 M13 6h8 M3 12h12 M19 12h2 M3 18h2 M9 18h12 M9 3v6 M15 9v6 M7 15v6"/></svg><span class="tool-name">System Settings</span></a>
             </details>
             <details class="nav-group">
             <summary><span class="nav-icon" aria-hidden="true">▥</span><span class="tool-name">Reports and logs</span></summary>
@@ -79,7 +79,7 @@
             </div>
         </header>
 
-        <main class="page"{% if read_only_admin and ep not in ('account.password', 'account.notifications', 'assets.new', 'assets.bulk_import', 'assets.edit') %} data-view-only{% endif %}>
+        <main class="page">
             {% include "_announcements.html" %}
             {% include "_flash.html" %}
             {% block page %}{% endblock %}

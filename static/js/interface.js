@@ -125,3 +125,9 @@ document.querySelectorAll('[data-campus-location]').forEach(group => {
   group.addEventListener('input',sync);
   sync();
 });
+
+document.querySelectorAll('[data-note], textarea[name="notes"][maxlength="15"]').forEach(input => {
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/^[^\p{L}]+/u, '').replace(/^\p{L}/u, ch => ch.toUpperCase()).slice(0, 15);
+  });
+});

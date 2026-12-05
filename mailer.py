@@ -221,7 +221,7 @@ def send_change_confirmation(to, name, link, minutes, allow_console=False):
         "You asked to change the password of your HelpDesk+ account.\n"
         f"Confirm it is you by opening this link (valid for {minutes} minutes, one use):\n\n"
         f"{link}\n\n"
-        "If you did not ask for this, do not open the link and contact the IT office. "
+        "If you did not ask for this, do not open the link and contact the ICT office. "
         "Your password will not change.\n\n- HelpDesk+, Marikina Polytechnic College"
     )
     body = (

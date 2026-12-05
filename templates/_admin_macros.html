@@ -10,7 +10,7 @@
 
 {% macro delete_form(user, next_url) %}
 <form method="POST" action="{{ url_for('admin.user_delete', user_id=user.user_id) }}" class="inline-form"
-      data-confirm="Delete this account? Only the main administrator can restore it within 30 days. This cannot be undone."
+      data-confirm="Delete this account? An administrator can restore it within 30 days."
       data-confirm-label="Delete account" data-confirm-title="Delete account?" data-confirm-danger>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ next_url }}">
@@ -35,13 +35,13 @@
     {% if recovery_available(user, 'ADMIN') %}
     <form method="POST" action="{{ url_for('admin.user_restore', user_id=user.user_id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-sm btn-ghost">Restore</button>
+        <button type="submit" class="btn btn-sm btn-ghost">Restore account</button>
     </form>
     {% else %}<small class="muted">Account deleted</small>{% endif %}
 {% else %}
     {{ status_form(user, 'ACTIVE', 'Enable', 'btn-ok', next_url) }}
 {% endif %}
-{% if user.user_id != me and s != 'DELETED' and not is_main_admin(user) %}
+{% if user.user_id != me and s != 'DELETED' and not is_main_admin(user) and not secondary_admin %}
     {{ delete_form(user, next_url) }}
 {% endif %}
 {% endmacro %}

@@ -75,7 +75,7 @@
         <p class="hint">Equipment that keeps appearing here may need repair or replacement.</p></section>
 </div>
 <section class="panel" style="margin-top:16px">
-    <div class="panel-head"><h3>Tickets per day</h3><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="{{ url_for('admin.daily_report') }}">See all</a></div>
+    <div class="panel-head"><h3>Tickets per day</h3><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.daily_report') }}">See all</a></div>
     {% with days=daily_preview %}{% include "_daily_counts.html" %}{% endwith %}
 </section>
 

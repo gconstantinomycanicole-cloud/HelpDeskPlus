@@ -151,3 +151,23 @@ img, video, canvas { max-width: 100%; }
 .otp-digits { margin-inline:auto; }
 .daily-counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); padding:0; gap:.6rem; list-style:none; }
 .daily-counts li { display:flex; justify-content:space-between; gap:1rem; padding:.75rem; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); }
+
+.page:has(.ticket-entry), .page:has(.accounts-wide) { max-width:none; }
+.ticket-entry { width:100%; max-width:none; }
+.registry-link { margin-inline-start:auto; }
+.queue-search { display:flex; align-items:center; gap:.4rem; }
+.queue-search input { width:clamp(9rem,15vw,15rem); padding:.55rem; border:1px solid var(--line); border-radius:.5rem; color:var(--ink); background:var(--surface); }
+.filter-menu { position:relative; width:max-content; }
+.filter-menu summary { cursor:pointer; list-style:none; }
+.filter-options { position:absolute; z-index:8; top:100%; left:0; width:max-content; max-width:min(22rem,85vw); max-height:65vh; overflow:auto; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:.7rem; padding:1rem; box-shadow:0 8px 24px #0002; }
+.filter-options fieldset { border:0; padding:0; margin:0 0 .8rem; }
+.filter-options label { display:flex; align-items:center; gap:.5rem; padding:.2rem; }
+.filter-options input[type=checkbox] { width:auto; }
+.banner-info { background:#d5f4f3; color:#134d53; border-color:#54aaa9; }
+@media(min-width:780px) {
+  .office-sections { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
+  .office-sections .stack-col > .panel { height:100%; }
+  .filters.ticket-filters { flex-wrap:nowrap; }
+  .ticket-filters select { min-width:0; width:auto; flex:1 1 0; }
+  .ticket-filters :is(.btn,label) { white-space:nowrap; }
+}

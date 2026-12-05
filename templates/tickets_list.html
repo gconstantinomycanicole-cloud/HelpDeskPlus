@@ -3,16 +3,20 @@
 {% block title %}{{ heading }}{% endblock %}
 {% block page_title %}{{ heading }}{% endblock %}
 {% block page %}
-{% set admin_queue = nav_user.role == 'ADMIN' and scope == 'queue' %}
-<div class="{{ 'manage-split' if admin_queue }}"><div class="list-pane">
+{% set admin_queue = nav_user.role == 'ADMIN' and scope == 'queue' and not f.q %}
 <div class="page-head">
-    <div class="greeting" style="margin:0"><h2>{{ heading }}</h2><p>{{ subtitle }}</p></div>
+    <div class="greeting" style="margin:0"><h2>{{ "Search results" if f.q else heading }}</h2><p>{% if f.q %}Tickets matching “{{ f.q }}” · <a href="{{ url_for(endpoint) }}">Back to {{ heading }}</a>{% else %}{{ subtitle }}{% endif %}</p></div>
+    <form class="queue-search" method="get" action="{{ url_for(endpoint) }}">
+        <input type="search" required name="q" value="{{ f.q }}" placeholder="Search tickets" aria-label="Search tickets">
+        {% for key in ('status','category','priority','assign','overdue') if f[key] %}<input type="hidden" name="{{ key }}" value="{{ '1' if key == 'overdue' else f[key] }}">{% endfor %}
+        <button class="btn btn-ghost btn-sm">Search</button>
+    </form>
     {% if scope == 'mine' %}<a class="btn btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>
     {% elif nav_user.role == 'STAFF' and scope == 'assigned' %}<a class="btn btn-ghost" href="{{ url_for('tickets.log_ticket') }}">Log a ticket for someone</a>{% endif %}
 </div>
 
-<form class="filters" method="GET" action="{{ url_for(endpoint) }}">
-    <input type="search" name="q" value="{{ f.q }}" placeholder="Search number, title or requester" aria-label="Search tickets">
+<form class="filters ticket-filters" method="GET" action="{{ url_for(endpoint) }}">
+    {% if f.q %}<input type="hidden" name="q" value="{{ f.q }}">{% endif %}
     <select name="status" aria-label="Status">
         <option value="">All statuses</option>
         <option value="ACTIVE" {{ 'selected' if f.status == 'ACTIVE' }}>Active (not resolved)</option>
@@ -38,6 +42,7 @@
     <a class="btn btn-ghost btn-sm" href="{{ url_for(endpoint, assign='all' if scope == 'queue' else None) }}">Reset</a>
 </form>
 
+<div class="{{ 'manage-split' if admin_queue }}"><div class="list-pane">
 <div class="table-wrap">
     {% if rows %}
     <table class="table">

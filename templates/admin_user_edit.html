@@ -1,6 +1,6 @@
 {% extends "app_base.html" %}
 {% from "_macros.html" import field, select_field, name_fields %}
-{% from "_admin_macros.html" import row_actions %}
+{% from "_admin_macros.html" import row_actions with context %}
 {% block title %}Edit Account{% endblock %}
 {% block page_title %}Edit Account{% endblock %}
 {% block page %}

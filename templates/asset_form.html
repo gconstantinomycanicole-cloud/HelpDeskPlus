@@ -15,7 +15,7 @@
         </div>
         {% from '_campus_location.html' import picker %}
         {{ picker(values,editing.location) }}
-        {{ textarea_field('notes', 'Note (optional)', value=values.notes or '', error=errors.notes, validate='', minlen=0, maxlen=25, rows=2) }}
+        {{ textarea_field('notes', 'Note (optional)', value=values.notes or '', error=errors.notes, validate='', minlen=0, maxlen=15, rows=2) }}
         <div class="btn-row">
             <button type="submit" class="btn btn-primary">Save Equipment</button>
             <a class="btn btn-ghost" href="{{ url_for('assets.index') }}">Cancel</a>

@@ -294,7 +294,7 @@ input[type="password"]::-webkit-contacts-auto-fill-button { visibility: hidden; 
 .features { max-width: 1100px; margin: -44px auto 60px; padding: 0 6%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; position: relative; }
 .feature { background: var(--surface); border-radius: var(--radius); padding: 24px; border: 1px solid var(--line); border-top: 4px solid var(--gold); }
 .feature:nth-child(2) { border-top-color: var(--primary); }
-.feature:nth-child(3) { border-top-color: var(--red); }
+.feature:nth-child(3) { border-top-color: var(--primary); }
 .feature h3 { font-size: 18px; margin-bottom: 6px; }
 .feature p { margin: 0; color: var(--muted); font-size: 15px; }
 .steps { max-width: 1100px; margin: 0 auto 60px; padding: 0 6%; }

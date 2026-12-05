@@ -190,7 +190,7 @@ insert into public.categories (category_name, description) values
   ('Network/Internet',    'Network and internet connectivity problems'),
   ('Printer',             'Printer and printing-related problems'),
   ('Account/Access',      'Login, account, and system access problems'),
-  ('Other IT Concerns',   'Other IT-related technical concerns')
+  ('Other ICT Concerns',   'Other ICT-related technical concerns')
 on conflict (category_name) do nothing;
 
 
@@ -382,7 +382,7 @@ insert into public.system_settings (setting_key, setting_value, description) val
   ('response_hours_normal',  '8',                  'First response within (hours): normal'),
   ('response_hours_low',     '24',                 'First response within (hours): low'),
   ('timezone',               'Asia/Manila',        'Time zone used to show dates and build reports'),
-  ('support_contact',        'IT Support Office',  'Shown to users as where to get help')
+  ('support_contact',        'ICT Support Office',  'Shown to users as where to get help')
 on conflict (setting_key) do nothing;
 
 
@@ -433,7 +433,7 @@ create table if not exists public.announcements (          -- campus-wide notice
   created_at timestamptz not null default now()
 );
 
-create table if not exists public.office_closures (         -- holidays / days the IT office is closed
+create table if not exists public.office_closures (         -- holidays / days the ICT office is closed
   closure_date date primary key,
   reason     text not null default '' check (char_length(reason) <= 80),
   created_by uuid references public.users(user_id) on delete set null,
@@ -600,7 +600,7 @@ create table if not exists public.announcement_votes (
 alter table public.announcement_votes enable row level security;
 revoke all on public.announcement_votes from public,anon,authenticated;
 grant select,insert,update,delete on public.announcement_votes to service_role;
-create or replace function public.team_duty(p_user uuid,p_action text) returns text language plpgsql security invoker set search_path='' as $
+create or replace function public.team_duty(p_user uuid,p_action text) returns text language plpgsql security invoker set search_path='' as $$
 declare next_id uuid; result text;
 begin
  perform pg_advisory_xact_lock(14276129);
@@ -619,14 +619,14 @@ begin
  end if;
  select case when on_break then 'On break' when break_requested_at is not null then 'Waiting for break' when is_available then 'Online' else 'Away' end into result from public.users where user_id=p_user;
  return result;
-end; $;
+end; $$;
 revoke all on function public.team_duty(uuid,text) from public,anon,authenticated;
 grant execute on function public.team_duty(uuid,text) to service_role;
 
 alter table public.notifications add column if not exists subject_user_id uuid references public.users(user_id) on delete set null;
 
 create or replace function public.assign_next_ticket(p_capacity integer) returns table(ticket_id bigint,ticket_number text,title text,requester_id uuid,staff_id uuid,staff_name text,priority text)
-language plpgsql security invoker set search_path='' as $
+language plpgsql security invoker set search_path='' as $$
 declare t record; worker record;
 begin
  perform pg_advisory_xact_lock(14276130);
@@ -639,7 +639,7 @@ begin
  if not found then return; end if;
  update public.tickets x set assigned_staff_id=worker.user_id,status='ASSIGNED' where x.ticket_id=t.ticket_id and x.status='OPEN' and x.assigned_staff_id is null;
  if found then return query select t.ticket_id::bigint,t.ticket_number::text,t.title::text,t.requester_id,worker.user_id,worker.full_name::text,t.priority::text; end if;
-end; $;
+end; $$;
 revoke all on function public.assign_next_ticket(integer) from public,anon,authenticated;
 grant execute on function public.assign_next_ticket(integer) to service_role;
 

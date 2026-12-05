@@ -1,4 +1,4 @@
-"""HelpDesk+  |  IT Help Desk Ticketing and Support Management System
+"""HelpDesk+  |  ICT Help Desk Ticketing and Support Management System
 Marikina Polytechnic College
 
 Main application file. Run it with:   python app.py
@@ -120,7 +120,7 @@ def inject_globals():
         "answered_announcements": answered,
         "current_year": datetime.now().year,
         "nav_user": nav_user,
-        "read_only_admin": bool(profile and is_read_only_admin(profile)),
+        "secondary_admin": bool(profile and is_secondary_admin(profile)),
         "user_types": USER_TYPES,
         "csp_nonce": g.get("csp_nonce", ""),
         "announcements": banners,
@@ -274,7 +274,7 @@ def register():
     if session.get("access_token"):
         return redirect(url_for("dashboard"))
     if not setting_on("registration_open"):
-        flash("Registration is currently closed. Please contact the IT office.", "error")
+        flash("Registration is currently closed. Please contact the ICT office.", "error")
         return redirect(url_for("login"))
 
     errors, values = {}, {}
@@ -338,7 +338,7 @@ def register():
                 if aff_fields and find_by_id_number(aff_fields["id_number"]):
                     key = "student_number" if user_type == "STUDENT" else "employee_id"
                     errors[key] = (
-                        "This ID is already registered. Contact the IT "
+                        "This ID is already registered. Contact the ICT "
                         "office if you think this is a mistake."
                     )
             except Exception:

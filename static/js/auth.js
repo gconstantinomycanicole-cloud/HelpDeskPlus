@@ -273,7 +273,7 @@
     picker.querySelector('select').addEventListener('change', () => syncAffiliation(picker));
     const other = picker.querySelector('[data-affiliation-other]');
     other.addEventListener('input', () => {
-      other.value = other.value.replace(/[^\p{L} ()/'-]/gu,'').replace(/^[^\p{L}]+/u,'');
+      other.value = other.value.replace(/[^\p{L} ()/'-]/gu,'').replace(/^[^\p{L}]+/u,'').replace(/^\p{L}/u, ch => ch.toUpperCase());
     });
     syncAffiliation(picker);
   });
@@ -312,7 +312,13 @@
 
     /* Student / Faculty / Staff specific fields */
     const typeSelect = form.querySelector('#user_type');
-    if (typeSelect) typeSelect.addEventListener('change', () => syncTypeSections(form));
+    if (typeSelect) typeSelect.addEventListener('change', () => {
+      form.querySelectorAll('[name="employee_id"], [name="student_number"]').forEach(input => {
+        input.value = '';
+        setError(input, '');
+      });
+      syncTypeSections(form);
+    });
     syncTypeSections(form);
 
     /* "No middle name" checkbox */
