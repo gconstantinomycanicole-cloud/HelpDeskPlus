@@ -592,6 +592,7 @@ notify pgrst, 'reload schema';
 alter table public.users add column if not exists on_break boolean not null default false, add column if not exists break_requested_at timestamptz;
 create unique index if not exists team_single_break on public.users ((true)) where on_break;
 alter table public.tickets add column if not exists resolution_photo text;
+alter table public.tickets add column if not exists update_photo_ids uuid[] not null default '{}';
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values ('resolution-photos','resolution-photos',false,5242880,array['image/jpeg']) on conflict (id) do nothing;
 create table if not exists public.announcement_votes (
  announcement_id bigint references public.announcements(announcement_id) on delete cascade,

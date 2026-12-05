@@ -29,6 +29,9 @@
             <p class="prewrap">{{ t.description }}</p>
         </section>
 
+        {% if update_photos %}<section class="panel"><h3>Update photos</h3><ul>
+            {% for photo in update_photos %}<li><a href="{{ url_for('tickets.update_photo', ticket_id=t.ticket_id, photo_id=photo) }}" target="_blank" rel="noopener">View update photo {{ loop.index }}</a></li>{% endfor %}
+        </ul></section>{% endif %}
         {% if has_photo %}<a href="{{ url_for('tickets.resolution_photo', ticket_id=t.ticket_id) }}" target="_blank" rel="noopener">View resolution photo</a>{% endif %}
         {% if t.resolution_notes %}
         <section class="panel">
@@ -145,7 +148,7 @@
                     <label for="status">Status</label>
                     <select id="status" name="status">
                         <option value="">Keep as {{ STATUS_LABELS[t.status] }}</option>
-                        {% for s in status_options %}<option value="{{ s }}">{{ "Close" if s == "CLOSED" else STATUS_LABELS[s] }}{{ ' (waiting for requester)' if s == 'ON HOLD' }}</option>{% endfor %}
+                        {% for s in status_options %}<option value="{{ s }}">{{ {"CLOSED":"Close", "RESOLVED":"Resolve"}.get(s, STATUS_LABELS[s]) }}{{ ' (waiting for requester)' if s == 'ON HOLD' }}</option>{% endfor %}
                     </select>
                 </div>
                 <div class="field">
@@ -155,7 +158,7 @@
                     </select>
                 </div>
                 <div class="field">
-                    <label for="photo">Resolution photo (required to resolve)</label><input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp">
+                    <label for="photo">Photo (optional unless resolving)</label><input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp">
                     <label for="notes">Notes</label>
                     <div class="chips" aria-label="Suggested notes">
                         {% for q in quick_notes %}<button type="button" class="chip" data-quick="{{ q }}" data-target="notes">{{ q }}</button>{% endfor %}

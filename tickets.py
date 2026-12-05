@@ -542,6 +542,7 @@ def detail(ticket_id):
     )
     people = names_for([h["updated_by"] for h in history] + [c["author_id"] for c in comments])
     status_options = allowed_statuses(role, ticket, uid)
+    photos = db().table("tickets").select("resolution_photo,update_photo_ids").eq("ticket_id", ticket_id).single().execute().data
     answered = hours_between(ticket["created_at"], ticket.get("first_response_at"))
     return render_template(
         "ticket_detail.html", t=ticket, history=history, comments=comments,
@@ -551,7 +552,7 @@ def detail(ticket_id):
             role == ROLE_STAFF and not closed and ticket["assigned_staff_id"] == uid),
         can_comment=not (role == ROLE_REQUESTER and closed),
         can_confirm=role == ROLE_REQUESTER and ticket["status"] == "RESOLVED",
-        has_photo=bool((db().table("tickets").select("resolution_photo").eq("ticket_id",ticket_id).single().execute().data or {}).get("resolution_photo")),
+        has_photo=bool(photos.get("resolution_photo")), update_photos=photos["update_photo_ids"],
         staff=staff, action_labels=ACTION_LABELS,
         quick_replies=QUICK_REPLIES.get(role, []), quick_notes=QUICK_NOTES,
         answered_in=fmt_hours(answered) if answered is not None else None,
@@ -658,13 +659,15 @@ def update_status(ticket_id):
     if len(notes) > 2000:
         flash("Please keep the notes under 2000 characters.", "error")
         return back(ticket_id)
-    if new_status == "RESOLVED" and ticket["status"] != "RESOLVED" and len(notes) < 10:
-        flash("Please describe how the problem was resolved (at least 10 characters).", "error")
+    upload = request.files.get("photo")
+    resolving = new_status == "RESOLVED" and ticket["status"] != "RESOLVED"
+    if resolving and (len(notes) < 10 or not upload):
+        flash("To resolve this ticket, enter at least 10 characters of notes and attach a photo.", "error")
         return back(ticket_id)
 
     status_changed = new_status != ticket["status"]
     priority_changed = priority != ticket["priority"]
-    if not (status_changed or priority_changed or notes):
+    if not (status_changed or priority_changed or notes or upload):
         flash("Nothing to update.", "error")
         return back(ticket_id)
 
@@ -674,25 +677,6 @@ def update_status(ticket_id):
         updates["status"] = new_status
         if new_status == "OPEN":
             updates["assigned_staff_id"] = None
-        if new_status == "RESOLVED":
-            upload = request.files.get("photo")
-            if not upload:
-                flash("Attach a resolution photo.", "error")
-                return back(ticket_id)
-            try:
-                with Image.open(upload.stream) as image:
-                    if image.format not in ("JPEG", "PNG", "WEBP") or image.width * image.height > 24000000:
-                        raise ValueError
-                    image.thumbnail((1800, 1800))
-                    photo = io.BytesIO()
-                    ImageOps.exif_transpose(image).convert("RGB").save(photo, "JPEG", quality=84)
-            except (ValueError, OSError, Image.DecompressionBombError):
-                flash("Choose a valid JPEG, PNG or WebP photo up to 24 megapixels.", "error")
-                return back(ticket_id)
-            photo_key = f"{ticket_id}/{uuid.uuid4()}.jpg"
-            db().storage.from_("resolution-photos").upload(photo_key, photo.getvalue(), {"content-type":"image/jpeg"})
-            updates["resolution_photo"] = photo_key
-            updates["resolution_notes"] = notes
         if ticket["status"] == "ON HOLD" and new_status in ("IN PROGRESS", "ASSIGNED"):
             moved = hold_extension(ticket)
             if moved:
@@ -702,13 +686,35 @@ def update_status(ticket_id):
         created = parse_ts(ticket["created_at"])
         if created:
             updates["due_at"] = (created + timedelta(hours=sla_hours(priority))).isoformat()
+    if upload:
+        try:
+            with Image.open(upload.stream) as image:
+                if image.format not in ("JPEG", "PNG", "WEBP") or image.width * image.height > 24000000:
+                    raise ValueError
+                image.thumbnail((1800, 1800))
+                photo = io.BytesIO()
+                ImageOps.exif_transpose(image).convert("RGB").save(photo, "JPEG", quality=84)
+        except (ValueError, OSError, Image.DecompressionBombError):
+            flash("Choose a valid JPEG, PNG or WebP photo up to 24 megapixels.", "error")
+            return back(ticket_id)
+        photo_id = str(uuid.uuid4())
+        photo_key = f"{ticket_id}/{photo_id}.jpg"
+        if resolving:
+            updates.update(resolution_photo=photo_key, resolution_notes=notes)
+        else:
+            existing = (db().table("tickets").select("update_photo_ids")
+                        .eq("ticket_id", ticket_id).single().execute().data["update_photo_ids"])
+            updates["update_photo_ids"] = [*existing, photo_id]
+        db().storage.from_("resolution-photos").upload(photo_key, photo.getvalue(), {"content-type": "image/jpeg"})
     change = db().table("tickets").update(updates).eq("ticket_id", ticket_id).eq("status", ticket["status"])
     assigned = ticket.get("assigned_staff_id")
     change = change.eq("assigned_staff_id", assigned) if assigned else change.is_("assigned_staff_id", "null")
+    if upload and not resolving:
+        change = change.eq("update_photo_ids", "{" + ",".join(existing) + "}")
     result = change.execute()
     if not result.data:
-        if updates.get("resolution_photo"):
-            db().storage.from_("resolution-photos").remove([updates["resolution_photo"]])
+        if upload:
+            db().storage.from_("resolution-photos").remove([photo_key])
         flash("The ticket changed. Review its latest status before saving.", "error")
         return back(ticket_id)
 
@@ -717,8 +723,8 @@ def update_status(ticket_id):
     if priority_changed:
         record_history(ticket_id, uid, "PRIORITY_CHANGE", None, None,
                        f"Priority changed from {PRIORITIES[ticket['priority']]} to {PRIORITIES[priority]}")
-    if notes and not status_changed:
-        record_history(ticket_id, uid, "NOTE", ticket["status"], ticket["status"], notes)
+    if (notes or upload) and not status_changed:
+        record_history(ticket_id, uid, "NOTE", ticket["status"], ticket["status"], notes or "Photo attached.")
 
     if status_changed:
         label = STATUS_LABELS[new_status]
@@ -859,7 +865,21 @@ def resolution_photo(ticket_id):
     row = db().table("tickets").select("resolution_photo").eq("ticket_id", ticket_id).single().execute().data
     if not row or not re.fullmatch(rf"{ticket_id}/[a-f0-9-]{{36}}\.jpg", row.get("resolution_photo") or ""):
         abort(404)
-    data = db().storage.from_("resolution-photos").download(row["resolution_photo"])
+    return send_ticket_photo(row["resolution_photo"])
+
+
+@bp.get("/ticket/<int:ticket_id>/update-photo/<uuid:photo_id>")
+@login_required
+def update_photo(ticket_id, photo_id):
+    require_ticket(ticket_id)
+    row = db().table("tickets").select("update_photo_ids").eq("ticket_id", ticket_id).single().execute().data
+    if str(photo_id) not in row["update_photo_ids"]:
+        abort(404)
+    return send_ticket_photo(f"{ticket_id}/{photo_id}.jpg")
+
+
+def send_ticket_photo(key):
+    data = db().storage.from_("resolution-photos").download(key)
     response = send_file(io.BytesIO(data), mimetype="image/jpeg")
     response.headers["Cache-Control"] = "private, no-store"
     return response

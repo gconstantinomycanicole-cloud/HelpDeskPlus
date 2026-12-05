@@ -128,8 +128,7 @@ img, video, canvas { max-width: 100%; }
 .page .table .btn { max-width:100%; white-space:normal; }
 .page .account-table td.actions-cell { white-space:normal; }
 @media(min-width:1101px) {
-  .accounts-wide .account-table th:last-child { width:18rem; }
-  .accounts-wide .account-table th:nth-last-child(2) { width:7rem; }
+  .accounts-wide .account-table th { width:calc(100% / 7); }
   .accounts-wide .account-table .user-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem; }
 }
 @media(max-width:1100px) {

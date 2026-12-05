@@ -87,18 +87,22 @@
 document.querySelectorAll('[data-lab]').forEach(input => {
   input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0,1); });
 });
-const statusSelect = document.querySelector('select[name="status"]');
+const statusSelect = document.querySelector('form[enctype="multipart/form-data"] select[name="status"]');
 const resolutionPhoto = document.querySelector('input[name="photo"]');
 if (statusSelect && resolutionPhoto) {
   const notes = statusSelect.form.elements.notes;
   const syncResolutionFields = () => {
     const resolving = statusSelect.value === 'RESOLVED';
     resolutionPhoto.required = resolving;
-    resolutionPhoto.disabled = !resolving;
+    const message = 'To resolve this ticket, enter at least 10 characters of notes and attach a photo.';
+    resolutionPhoto.setCustomValidity(resolving && !resolutionPhoto.files.length ? message : '');
+    notes.setCustomValidity(resolving && notes.value.trim().length < 10 ? message : '');
     notes.required = resolving;
     notes.minLength = resolving ? 10 : 0;
   };
   statusSelect.addEventListener('change', syncResolutionFields);
+  resolutionPhoto.addEventListener('change', syncResolutionFields);
+  notes.addEventListener('input', syncResolutionFields);
   syncResolutionFields();
 }
 
