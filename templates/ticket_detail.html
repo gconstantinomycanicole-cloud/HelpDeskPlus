@@ -148,7 +148,7 @@
                     <label for="status">Status</label>
                     <select id="status" name="status">
                         <option value="">Keep as {{ STATUS_LABELS[t.status] }}</option>
-                        {% for s in status_options %}<option value="{{ s }}">{{ {"CLOSED":"Close", "RESOLVED":"Resolve"}.get(s, STATUS_LABELS[s]) }}{{ ' (waiting for requester)' if s == 'ON HOLD' }}</option>{% endfor %}
+                        {% for s in TICKET_STATUSES %}<option value="{{ s }}"{% if s not in status_options %} disabled{% endif %}>{{ {"CLOSED":"Close", "RESOLVED":"Resolve"}.get(s, STATUS_LABELS[s]) }}{{ ' (waiting for requester)' if s == 'ON HOLD' }}</option>{% endfor %}
                     </select>
                 </div>
                 <div class="field">
