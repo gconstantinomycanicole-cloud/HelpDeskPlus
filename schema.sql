@@ -634,7 +634,7 @@ begin
  select d.ticket_id,d.ticket_number,d.title,d.requester_id,d.category_id,d.priority into t from public.ticket_details d where d.status='OPEN' and d.assigned_staff_id is null order by d.queue_rank,d.created_at,d.ticket_id limit 1;
  if not found then return; end if;
  select u.user_id,u.full_name into worker from public.users u
- cross join lateral (select coalesce(sum(case x.priority when 'URGENT' then 4 when 'HIGH' then 3 when 'NORMAL' then 2 else 1 end),0) weight from public.tickets x where x.assigned_staff_id=u.user_id and x.status in ('ASSIGNED','IN PROGRESS','ON HOLD')) workload
+ cross join lateral (select coalesce(sum(case x.priority when 'URGENT' then 4 when 'HIGH' then 3 when 'NORMAL' then 2 else 1 end),0) weight from public.tickets x where x.assigned_staff_id=u.user_id and x.status in ('OPEN','ASSIGNED','IN PROGRESS','ON HOLD')) workload
  where u.role='STAFF' and u.status='ACTIVE' and u.is_available and not u.on_break and u.last_seen_at>=now()-interval '150 seconds' and workload.weight<p_capacity
  order by exists(select 1 from public.staff_skills s where s.staff_id=u.user_id and s.category_id=t.category_id) desc, workload.weight,u.full_name,u.user_id limit 1;
  if not found then return; end if;

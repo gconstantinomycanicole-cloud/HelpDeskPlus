@@ -330,7 +330,7 @@ def user_delete(user_id):
         # their unfinished tickets go back to the queue so nothing is left without an owner
         mine = (
             db().table("tickets").select("ticket_id, status").eq("assigned_staff_id", user_id)
-            .in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"]).limit(500).execute()
+            .in_("status", list(ACTIVE_STATUSES)).limit(500).execute()
         ).data or []
         for t in mine:
             db().table("tickets").update({"assigned_staff_id": None, "status": "OPEN"}) \
@@ -410,7 +410,7 @@ def hours():
     ).data or []
     busy = (
         db().table("tickets").select("assigned_staff_id")
-        .in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"]).limit(5000).execute()
+        .in_("status", list(ACTIVE_STATUSES)).limit(5000).execute()
     ).data or []
     counts = {}
     for t in busy:

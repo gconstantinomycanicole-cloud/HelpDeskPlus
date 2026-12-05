@@ -779,7 +779,7 @@ def dashboard():
                 day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
             mine, unassigned, done, hot = run_parallel(
                 lambda: (db.table("ticket_details").select(TICKET_COLS)
-                         .eq("assigned_staff_id", uid).in_("status", ["ASSIGNED", "IN PROGRESS", "ON HOLD"])
+                         .eq("assigned_staff_id", uid).in_("status", list(ACTIVE_STATUSES))
                          .order("due_at").limit(200).execute()).data or [],
                 lambda: (db.table("ticket_details").select("ticket_id")
                          .is_("assigned_staff_id", "null").eq("status", "OPEN").limit(500).execute()).data or [],

@@ -107,22 +107,28 @@ def allowed_statuses(role, ticket, uid):
     if role != ROLE_ADMIN and not (role == ROLE_STAFF and assigned == uid):
         return []
     if status == "ON HOLD":
-        return [resume_status(ticket)]
+        before_hold = stage_before_hold(ticket)
+        if before_hold == "IN PROGRESS":
+            return ["IN PROGRESS", "RESOLVED"]
+        return ["IN PROGRESS"] if before_hold == "OPEN" and assigned else [before_hold]
+    if not assigned:
+        return []
     return {
-        "OPEN": ["ON HOLD"],
-        "ASSIGNED": ["IN PROGRESS", "ON HOLD"],
+        "ASSIGNED": ["OPEN"],
+        "OPEN": ["IN PROGRESS", "ON HOLD"],
         "IN PROGRESS": ["RESOLVED", "ON HOLD"],
         "RESOLVED": ["CLOSED"],
     }.get(status, [])
 
 
-def resume_status(ticket):
+def stage_before_hold(ticket):
     if not ticket.get("assigned_staff_id"):
         return "OPEN"
     rows = (db().table("ticket_history").select("previous_status")
             .eq("ticket_id", ticket["ticket_id"]).eq("action", "STATUS_CHANGE")
             .eq("new_status", "ON HOLD").order("history_id", desc=True).limit(1).execute().data)
-    return "IN PROGRESS" if rows and rows[0]["previous_status"] == "IN PROGRESS" else "ASSIGNED"
+    previous = rows[0]["previous_status"] if rows else None
+    return previous if previous in ("OPEN", "IN PROGRESS") else "ASSIGNED"
 
 
 def update_current_ticket(ticket, changes):
@@ -631,7 +637,7 @@ def assign(ticket_id):
         return back(ticket_id)
 
     updates = {"assigned_staff_id": staff_id}
-    if ticket["status"] == "OPEN":
+    if ticket["status"] == "OPEN" and not ticket["assigned_staff_id"]:
         updates["status"] = "ASSIGNED"
     first_response(ticket, updates)
     if not update_current_ticket(ticket, updates):
@@ -700,8 +706,6 @@ def update_status(ticket_id):
     first_response(ticket, updates)
     if status_changed:
         updates["status"] = new_status
-        if new_status == "OPEN":
-            updates["assigned_staff_id"] = None
         if ticket["status"] == "ON HOLD":
             moved = hold_extension(ticket)
             if moved:
@@ -798,7 +802,9 @@ def add_comment(ticket_id):
 
         # A reply from the requester ends the waiting time.
         if role == ROLE_REQUESTER and ticket["status"] == "ON HOLD":
-            updates["status"] = resume_status(ticket)
+            before_hold = stage_before_hold(ticket)
+            updates["status"] = ("IN PROGRESS" if ticket["assigned_staff_id"] and before_hold == "OPEN"
+                                 else before_hold)
             moved = hold_extension(ticket)
             if moved:
                 updates["due_at"] = moved
