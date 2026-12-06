@@ -77,7 +77,7 @@ PROFILE_COLUMNS = (
 
 YEAR_LEVELS = {
     "1": "1st Year", "2": "2nd Year", "3": "3rd Year",
-    "4": "4th Year", "5": "5th Year or higher",
+    "4": "4th Year",
 }
 
 ID_RE = re.compile(r"^[A-Za-z0-9-]{3,20}$")
