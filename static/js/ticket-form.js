@@ -39,7 +39,7 @@
     const url = `${root.dataset.similarUrl}?category=${encodeURIComponent(category.value)}&location=${encodeURIComponent(where)}`;
     getJson(url).then((data) => {
       if (!data || !data.count) { note.hidden = true; return; }
-      note.textContent = `${data.count} other ${data.count === 1 ? 'person has' : 'people have'} already reported this kind of problem here in the last 24 hours. The IT team is probably already aware. You can still submit your ticket.`;
+      note.textContent = `${data.count} other ${data.count === 1 ? 'person has' : 'people have'} already reported this kind of problem here in the last 24 hours. The ICT team is probably already aware. You can still submit your ticket.`;
       note.hidden = false;
     });
   };

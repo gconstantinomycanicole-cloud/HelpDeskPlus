@@ -1,5 +1,5 @@
 # HelpDesk+  |  Marikina Polytechnic College
-Smart campus IT help desk: tickets, smart assignment, QR-labelled equipment, Help Center,
+Smart campus ICT help desk: tickets, smart assignment, QR-labelled equipment, Help Center,
 announcements, service targets, reports (PDF / CSV) and privacy tools. Flask + Supabase.
 
 ## Run it
