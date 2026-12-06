@@ -305,6 +305,11 @@ def user_restore(user_id):
         flash("This account is outside the administrator restoration window.", "error")
     else:
         audit(actor(), "ACCOUNT_RESTORED", "user", user_id)
+        email_event(person, "Your HelpDesk+ account has been restored",
+                    "Your account has been restored",
+                    "An administrator has restored your HelpDesk+ account to its previous status. "
+                    "If you have questions about your account, please visit the ICT Office.",
+                    "login", kind="account")
         flash("Account restored to its previous status.", "success")
     return redirect(url_for("admin.users"))
 
