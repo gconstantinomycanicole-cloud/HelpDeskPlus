@@ -768,13 +768,6 @@ ASSET_TYPES = ["Computer", "Laptop", "Printer", "Projector", "Display / TV", "Ne
                "Server", "Peripheral", "Other"]
 ASSET_STATUSES = {"ACTIVE": "In use", "IN_REPAIR": "In repair", "RETIRED": "Retired"}
 TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$")
-TIMEZONES = {
-    "Asia/Manila": ("Philippines (Manila)", "PHT"),
-    "UTC": ("UTC", "UTC"),
-    "Asia/Singapore": ("Singapore", "SGT"),
-    "Asia/Tokyo": ("Japan (Tokyo)", "JST"),
-    "Asia/Dubai": ("UAE (Dubai)", "GST"),
-}
 PAGE_SIZE = 12
 
 DEFAULT_SETTINGS = {
@@ -859,27 +852,17 @@ def parse_ts(value):
 
 
 def local_tz():
-    """Time zone chosen by the admin (System Settings). Falls back to Philippine time."""
-    name = "Asia/Manila"
-    try:
-        name = get_settings().get("timezone", name)
-    except Exception:
-        pass
+    """Use Manila time for all local dates and schedules."""
     if ZoneInfo is not None:
         try:
-            return ZoneInfo(name)
+            return ZoneInfo("Asia/Manila")
         except Exception:
             pass
     return PH_TZ
 
 
 def tz_label():
-    name = "Asia/Manila"
-    try:
-        name = get_settings().get("timezone", name)
-    except Exception:
-        pass
-    return TIMEZONES.get(name, (name, name))[1]
+    return "PHT"
 
 
 def fmt_dt(value):

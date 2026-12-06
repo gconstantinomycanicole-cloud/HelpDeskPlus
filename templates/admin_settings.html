@@ -58,13 +58,9 @@
 
     <section class="panel">
         <h3>5. Region and help</h3>
-        <div class="field {{ 'has-error' if errors.timezone }}">
-            <label for="timezone">Time zone</label>
-            <select id="timezone" name="timezone" data-validate="selectreq">
-                {% for key, info in timezones.items() %}<option value="{{ key }}" {{ 'selected' if values.timezone == key }}>{{ info[0] }}</option>{% endfor %}
-            </select>
-            <small class="hint">All dates and the reports use this time zone.</small>
-            <p class="error-text" id="timezone-error" role="alert">{{ errors.timezone }}</p>
+        <div class="field">
+            <strong>System time</strong>
+            <p>Philippine Standard Time (Manila, UTC+8)</p>
         </div>
         {{ field('support_contact', 'Where can users get help?', value=values.support_contact, error=errors.support_contact,
                  placeholder='e.g. ICT Support Office, 2nd floor', validate='', maxlength=120, fmt='sentence',

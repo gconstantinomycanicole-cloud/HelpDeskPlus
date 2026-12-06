@@ -1077,7 +1077,7 @@ def settings():
             "email_account_updates": onoff("email_account_updates"),
             "auto_assign": onoff("auto_assign"),
             "support_contact": cap_first(f.get("support_contact", "")),
-            "timezone": f.get("timezone", ""),
+            "timezone": DEFAULT_SETTINGS["timezone"],
             "outage_threshold": f.get("outage_threshold", "").strip(),
         }
         for pr in PRIORITY_KEYS:
@@ -1092,8 +1092,6 @@ def settings():
                 errors[f"response_hours_{pr}"] = "Must not be longer than the resolve time."
         if not new["outage_threshold"].isdigit() or not 2 <= int(new["outage_threshold"]) <= 50:
             errors["outage_threshold"] = "Enter a number from 2 to 50."
-        if new["timezone"] not in TIMEZONES:
-            errors["timezone"] = "Choose a time zone from the list."
         if len(new["support_contact"]) > 120:
             errors["support_contact"] = "Please keep it under 120 characters."
         values = new
@@ -1110,7 +1108,7 @@ def settings():
                 errors["form"] = "Could not save the settings."
 
     return render_template("admin_settings.html", errors=errors, values=values,
-                           email=email_status(), timezones=TIMEZONES, keys=PRIORITY_KEYS)
+                           email=email_status(), keys=PRIORITY_KEYS)
 
 
 @bp.route("/settings/test-email", methods=["POST"])
