@@ -1,4 +1,34 @@
 (() => {
+  const table = document.querySelector('.account-table[data-recovery-url]');
+  const waiting = table ? Array.from(table.querySelectorAll('[data-owner-recovery]'), row => row.dataset.ownerRecovery) : [];
+  if (waiting.length) {
+    let busy = false;
+    const refreshRestorations = async () => {
+      if (busy || document.hidden || document.querySelector('dialog[open], .filter-menu[open]') ||
+          document.activeElement?.matches('input, textarea, select')) return;
+      busy = true;
+      try {
+        for (let i = 0; i < waiting.length; i += 50) {
+          const ids = waiting.slice(i, i + 50);
+          const url = new URL(table.dataset.recoveryUrl, location.origin);
+          ids.forEach(id => url.searchParams.append('id', id));
+          const response = await fetch(url, {cache: 'no-store'});
+          if (!response.ok || response.redirected) return;
+          const state = await response.json();
+          if (ids.some(id => !state.waiting.includes(id))) {
+            location.reload();
+            return;
+          }
+        }
+      } catch {
+        // A later check can retry after a connection failure.
+      } finally {
+        busy = false;
+      }
+    };
+    setInterval(refreshRestorations, 15000);
+    document.addEventListener('visibilitychange', refreshRestorations);
+  }
   const shell = document.querySelector('.app-shell');
   const trigger = document.querySelector('.nav-trigger');
   if (shell && trigger) {

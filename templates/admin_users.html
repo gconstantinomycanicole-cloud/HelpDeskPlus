@@ -38,13 +38,13 @@
 
 <div class="table-wrap">
     {% if users %}
-    <table class="table account-table">
+    <table class="table account-table" data-recovery-url="{{ url_for('admin.recovery_state') }}">
         <thead>
             <tr><th>Name</th><th>Email</th><th>Type</th><th>Department</th><th>Status</th><th>Registered</th><th>Actions</th></tr>
         </thead>
         <tbody>
         {% for u in users %}
-            <tr>
+            <tr{% if recovery_available(u, "OWNER") %} data-owner-recovery="{{ u.user_id }}"{% endif %}>
                 <td data-label="Name"><strong>{{ u.full_name }}</strong><small>@{{ u.username }}</small></td>
                 <td data-label="Email">{{ u.email }}</td>
                 <td data-label="Type">{{ role_label(u) }}<small>{{ u.id_number or '' }}</small></td>

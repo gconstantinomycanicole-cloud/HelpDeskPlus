@@ -488,6 +488,10 @@ def login():
                             )
                         elif status_of(profile) == STATUS_DELETED:
                             if recover_deleted(profile, "OWNER"):
+                                email_event(profile, "Your HelpDesk+ account has been restored",
+                                            "Your account has been restored",
+                                            "Your account has been restored and is awaiting administrator approval. "
+                                            "You can sign in after it is approved.", kind="account")
                                 notify_roles([ROLE_ADMIN], "Account restoration requested",
                                              "A returning user is waiting for approval in Manage Users.", subject_user_id=profile["user_id"])
                                 errors["form"] = "Restoration requested. Wait for an administrator to approve your account."

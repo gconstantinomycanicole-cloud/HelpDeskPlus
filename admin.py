@@ -34,6 +34,18 @@ def users():
     return users_page()
 
 
+@bp.get("/users/recovery-state")
+@role_required(ROLE_ADMIN)
+def recovery_state():
+    # Poll only the recoverable rows on the administrator's current page.
+    ids = [uid for uid in request.args.getlist("id") if re.fullmatch(r"[a-fA-F0-9-]{36}", uid)][:50]
+    if not ids:
+        return {"waiting": []}
+    rows = (db().table("users").select("user_id,status,deleted_at,deleted_via")
+            .in_("user_id", ids).execute().data or [])
+    return {"waiting": [row["user_id"] for row in rows if recovery_available(row, "OWNER")]}
+
+
 def account_list_visible(user):
     return (status_of(user) != STATUS_DELETED or user.get("deleted_via") != "ADMIN"
             or recovery_available(user, "ADMIN"))

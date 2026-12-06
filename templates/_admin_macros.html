@@ -40,7 +40,7 @@
     {% elif recovery_available(user, 'OWNER') %}
     <small>Owner must sign in to request restoration.</small>
     {% else %}
-    <button type="button" class="btn btn-sm btn-ghost" disabled>Restore unavailable</button>
+    <span class="restore-unavailable">Restore unavailable</span>
     <small>{{ 'Original account details were anonymized.' if (user.email or '').endswith('@deleted.invalid') else 'No active recovery window.' }}</small>
     {% endif %}
 {% else %}
