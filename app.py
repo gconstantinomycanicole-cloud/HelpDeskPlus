@@ -491,8 +491,9 @@ def login():
                                 notify_roles([ROLE_ADMIN], "Account restoration requested",
                                              "A returning user is waiting for approval in Manage Users.", subject_user_id=profile["user_id"])
                                 errors["form"] = "Restoration requested. Wait for an administrator to approve your account."
-                            elif recovery_available(profile, "ADMIN"):
-                                errors["form"] = "Only an administrator can restore this account within 30 days of deletion."
+                            elif profile.get("deleted_via") == "ADMIN":
+                                errors["form"] = ("Your account was deleted by an administrator. "
+                                                  "If you have questions about your account, please visit the ICT Office.")
                             else:
                                 errors["form"] = "This deleted account cannot be restored."
                         elif status_of(profile) != STATUS_ACTIVE:

@@ -117,8 +117,15 @@ def set_status(user_id):
         flash("You can't change the status of your own account.", "error")
     else:
         try:
-            person = load_profile(user_id)
-            if person and status_of(person) == STATUS_DELETED:
+            person = load_profile(user_id, fresh=True)
+            if not person:
+                flash("Account not found. Reload the user list.", "error")
+                return redirect(target)
+            previous_status = status_of(person)
+            if previous_status == new_status:
+                flash("The account already has this status.", "info")
+                return redirect(target)
+            if previous_status == STATUS_DELETED:
                 flash("This account is deleted. Use the applicable 30-day restoration process.", "error")
                 return redirect(target)
             if person and is_main_admin(person) and new_status != STATUS_ACTIVE:
@@ -143,7 +150,7 @@ def set_status(user_id):
                     STATUS_PENDING, STATUS_REJECTED):
                 updates.update(approved_by=actor(), approved_at=now_iso())
             updated = db().table("users").update(updates).eq("user_id", user_id) \
-                .neq("status", STATUS_DELETED).execute()
+                .eq("status", previous_status).execute()
             if not updated.data:
                 flash("This account changed. Reload the user list.", "error")
                 return redirect(target)
@@ -152,7 +159,13 @@ def set_status(user_id):
             audit(actor(), f"USER_{new_status}", "user", user_id,
                   user=(person or {}).get("username"))
 
-            if person and new_status == STATUS_ACTIVE:
+            enabled = previous_status == STATUS_DISABLED and new_status == STATUS_ACTIVE
+            if enabled:
+                email_event(person, "Your HelpDesk+ account has been enabled",
+                            "Your account has been enabled",
+                            "An administrator has enabled your account. You can now log in again.",
+                            "login", kind="account")
+            elif new_status == STATUS_ACTIVE:
                 email_event(person, "Your HelpDesk+ account was approved",
                             "Your account is approved",
                             "Good news! An administrator approved your account. "
@@ -163,7 +176,8 @@ def set_status(user_id):
                             "Your registration was not approved. Please visit the "
                             "ICT office if you think this is a mistake.", kind="account")
             flash({
-                STATUS_ACTIVE: "Account approved. The user was emailed and can now log in.",
+                STATUS_ACTIVE: ("Account enabled. The user can now log in again." if enabled else
+                                "Account approved. The user can now log in."),
                 STATUS_REJECTED: "Registration rejected.",
                 STATUS_DISABLED: "Account disabled.",
             }[new_status], "success")
