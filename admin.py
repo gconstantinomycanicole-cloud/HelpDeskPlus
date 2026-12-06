@@ -208,6 +208,9 @@ def user_edit(user_id):
     person = load_profile(user_id, fresh=True)
     if not person:
         abort(404)
+    if status_of(person) == STATUS_PENDING:
+        flash("This account is awaiting approval and cannot be edited yet.", "info")
+        return redirect(url_for("admin.users", q=person.get("username")))
     if status_of(person) == STATUS_DELETED:
         if request.method == "GET" and recovery_available(person, "ADMIN"):
             return render_template("deleted_profile.html", person=person)
@@ -283,7 +286,7 @@ def user_edit(user_id):
                     updates["user_type"] = "ICT_STAFF"
                 elif role_of(person) == ROLE_STAFF and (person.get("user_type") == "ICT_STAFF"):
                     updates["user_type"] = "STAFF"
-                changed = db().table("users").update(updates).eq("user_id", user_id).neq("status", STATUS_DELETED).execute()
+                changed = db().table("users").update(updates).eq("user_id", user_id).eq("status", status_of(person)).execute()
                 if not changed.data:
                     flash("The account changed. Reload the account list.", "error")
                     return redirect(url_for("admin.users"))

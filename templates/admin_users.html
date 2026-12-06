@@ -59,7 +59,7 @@
                 <td data-label="Registered">{{ u.created_at|dday }}</td>
                 <td data-label="Actions" class="actions-cell">
                     <div class="user-actions">
-                        {% if status_of(u) != "DELETED" or recovery_available(u,"ADMIN") %}<a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ 'View' if status_of(u) == 'DELETED' else 'Edit' }}</a>{% endif %}
+                        {% if status_of(u) not in ("PENDING", "DELETED") or recovery_available(u,"ADMIN") %}<a class="btn btn-sm btn-ghost" href="{{ url_for('admin.user_edit', user_id=u.user_id) }}">{{ 'View' if status_of(u) == 'DELETED' else 'Edit' }}</a>{% endif %}
                         {% if u.awaiting_email %}
                             <span class="note">Not confirmed yet</span>
                             {% if not secondary_admin %}<form method="POST" action="{{ url_for('admin.user_delete', user_id=u.user_id) }}"
