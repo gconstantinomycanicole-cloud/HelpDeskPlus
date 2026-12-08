@@ -81,7 +81,7 @@ def view(article_id):
 
 
 @bp.route("/<int:article_id>/vote", methods=["POST"])
-@login_required
+@role_required(ROLE_REQUESTER)
 @guarded
 def vote(article_id):
     load_article(article_id)

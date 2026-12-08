@@ -18,6 +18,7 @@
 <section class="panel article"><p class="prewrap">{{ a.body }}</p></section>
 
 <section class="panel" style="margin-top:16px">
+    {% if nav_user.role == 'REQUESTER' %}
     <h3>Did this solve your problem?</h3>
     <form method="POST" data-personal-feedback action="{{ url_for('kb.vote', article_id=a.article_id) }}" class="actions">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -25,6 +26,7 @@
         <button name="helpful" value="no" class="btn btn-sm {{ 'btn-line-danger' if my_vote is false else 'btn-ghost' }}">No</button>
         {% if nav_user.role == 'REQUESTER' %}<a class="btn btn-sm btn-primary" href="{{ url_for('tickets.new_ticket') }}">Submit a ticket</a>{% endif %}
     </form>
+    {% endif %}
     <p class="hint">{{ a.helpful_yes }} of {{ a.helpful_yes + a.helpful_no }} people found this helpful.</p>
 </section>
 {% endblock %}
